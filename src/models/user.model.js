@@ -1,5 +1,8 @@
 import { supabase } from '../config/supabase.js';
 
+const buildDefaultReferralCode = (userId) =>
+    String(userId || '').replace(/-/g, '').slice(0, 8).toUpperCase();
+
 /**
  * Create a user profile and assign their role on registration
  */
@@ -10,7 +13,12 @@ export const createUserProfile = async (userId, name, email, incomingRole) => {
 
     const { data: profileData, error: profileError } = await supabase
         .from('profiles')
-        .upsert([{ id: userId, full_name: name, credit_inr: 0 }])
+        .upsert([{
+            id: userId,
+            full_name: name,
+            credit_inr: 0,
+            referral_code: buildDefaultReferralCode(userId),
+        }])
         .select();
 
     if (profileError) {
@@ -50,22 +58,54 @@ export const createUserProfile = async (userId, name, email, incomingRole) => {
 };
 
 /**
- * Get a user's profile + role by their auth user ID
+ * Get a user's profile + role by their auth user ID.
+ * Auto-creates a missing profile/role row if the auth user was created outside
+ * normal signup (e.g., OTP or manual auth entry) so subsequent profile updates work.
  */
 export const getUserProfile = async (userId) => {
-    const { data: profile, error } = await supabase
+    let { data: profile, error } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', userId)
-        .single();
+        .maybeSingle();
 
-    if (error && error.code !== 'PGRST116') throw error;
+    if (error) throw error;
 
-    const { data: roleData } = await supabase
+    if (!profile) {
+        const { data: created, error: createErr } = await supabase
+            .from('profiles')
+            .upsert(
+                [{
+                    id: userId,
+                    credit_inr: 0,
+                    referral_code: buildDefaultReferralCode(userId),
+                }],
+                { onConflict: 'id' }
+            )
+            .select()
+            .maybeSingle();
+
+        if (!createErr && created) {
+            profile = created;
+        } else if (createErr) {
+            console.warn('Could not auto-create missing profile row:', createErr.message);
+        }
+    }
+
+    let { data: roleData } = await supabase
         .from('user_roles')
         .select('role')
         .eq('user_id', userId)
-        .single();
+        .maybeSingle();
+
+    if (!roleData) {
+        const { data: insertedRole } = await supabase
+            .from('user_roles')
+            .insert([{ user_id: userId, role: 'client' }])
+            .select('role')
+            .maybeSingle();
+        if (insertedRole) roleData = insertedRole;
+    }
 
     // Referral count for the "Friends joined" stat. Read with the service-role
     // client (here) rather than the frontend querying `referrals` directly —
@@ -78,7 +118,7 @@ export const getUserProfile = async (userId) => {
         .select('*', { count: 'exact', head: true })
         .eq('referrer_id', userId);
 
-    return { ...(profile || {}), role: roleData?.role, referral_count: referralCount || 0 };
+    return { ...(profile || {}), role: roleData?.role || 'client', referral_count: referralCount || 0 };
 };
 
 /**
@@ -91,7 +131,7 @@ export const updateUserProfile = async (userId, fields) => {
 
     for (const key of allowedFields) {
         if (fields[key] !== undefined) {
-            sanitized[key] = fields[key];
+            sanitized[key] = typeof fields[key] === 'string' ? fields[key].trim() : fields[key];
         }
     }
 
@@ -120,15 +160,59 @@ export const updateUserProfile = async (userId, fields) => {
         sanitized.referred_by = referrer.id;
     }
 
-    const { data, error } = await supabase
+    const { data: existingProfile, error: lookupError } = await supabase
         .from('profiles')
-        .update({ ...sanitized, updated_at: new Date().toISOString() })
+        .select('id, referral_code')
         .eq('id', userId)
-        .select()
-        .single();
+        .maybeSingle();
 
-    if (error) throw error;
-    return data;
+    if (lookupError) throw lookupError;
+
+    let updatedRow;
+    if (!existingProfile) {
+        const { data, error } = await supabase
+            .from('profiles')
+            .upsert(
+                [{
+                    id: userId,
+                    ...sanitized,
+                    credit_inr: 0,
+                    referral_code: buildDefaultReferralCode(userId),
+                }],
+                { onConflict: 'id' }
+            )
+            .select()
+            .single();
+
+        if (error) throw error;
+        updatedRow = data;
+    } else {
+        const updatePayload = {
+            ...sanitized,
+            updated_at: new Date().toISOString(),
+        };
+        if (!existingProfile.referral_code) {
+            updatePayload.referral_code = buildDefaultReferralCode(userId);
+        }
+
+        const { data, error } = await supabase
+            .from('profiles')
+            .update(updatePayload)
+            .eq('id', userId)
+            .select()
+            .single();
+
+        if (error) throw error;
+        updatedRow = data;
+    }
+
+    const { data: roleData } = await supabase
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+    return { ...updatedRow, role: roleData?.role || 'client' };
 };
 
 /**
