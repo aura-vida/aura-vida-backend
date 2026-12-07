@@ -56,7 +56,32 @@ export const listPractitionerReviews = async (practitionerId, page, limit) => {
         .range(from, to)
         .order('created_at', { ascending: false });
     if (error) throw error;
-    return { data, pagination: { page, limit, total: count, totalPages: Math.ceil(count / limit) } };
+
+    const reviews = data || [];
+    const clientIds = [...new Set(reviews.map((r) => r.client_id).filter(Boolean))];
+    const clientNameMap = {};
+
+    if (clientIds.length > 0) {
+        const { data: profiles } = await supabase
+            .from('profiles')
+            .select('id, full_name')
+            .in('id', clientIds);
+        (profiles || []).forEach((p) => {
+            if (p.full_name && p.full_name.trim()) {
+                clientNameMap[p.id] = p.full_name.trim();
+            }
+        });
+    }
+
+    const enriched = reviews.map((r) => ({
+        ...r,
+        client_name: (r.client_id && clientNameMap[r.client_id]) || 'Verified Client',
+    }));
+
+    return {
+        data: enriched,
+        pagination: { page, limit, total: count, totalPages: Math.ceil((count || 0) / limit) },
+    };
 };
 
 /**
