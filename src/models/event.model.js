@@ -32,7 +32,7 @@ export const STATIC_EVENTS = {
             time: '11:00 AM – 1:00 PM',
             duration: '2 hours',
             venue: 'Eclipse Wellbeing – Yoga Studio, Santacruz (West), Mumbai',
-            status: 'Open (limited seats)',
+            status: 'The event is now over.',
         },
         pricing: {
             basePriceInr: 2500,
@@ -219,6 +219,13 @@ export const createEventBookingOrder = async ({
     const event = getStaticEvent(eventId);
     if (!event) {
         throw Object.assign(new Error(`Event '${eventId}' not found.`), { statusCode: 404 });
+    }
+
+    if (event.schedule?.isoDate) {
+        const todayIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+        if (todayIst > event.schedule.isoDate) {
+            throw Object.assign(new Error('The event is now over.'), { statusCode: 400 });
+        }
     }
 
     if (!customerName || !customerEmail || !customerPhone) {
