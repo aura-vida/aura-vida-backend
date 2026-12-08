@@ -23,6 +23,7 @@ import waitlistRoutes from './src/routes/waitlist.routes.js';
 import spaceRoutes from './src/routes/space.routes.js';
 import couponRoutes from './src/routes/coupon.routes.js';
 import eventRoutes from './src/routes/event.routes.js';
+import guestRoutes from './src/routes/guest.routes.js';
 import { swaggerSpec } from './src/config/swagger.js';
 
 dotenv.config();
@@ -34,7 +35,7 @@ const PORT = process.env.PORT || 5000;
 app.use(cors({
     origin: true,
     credentials: true,
-    allowedHeaders: ['Content-Type', 'Authorization', 'ngrok-skip-browser-warning', 'X-Tunnel-Skip-AntiPhishing-Page'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Guest-Token', 'ngrok-skip-browser-warning', 'X-Tunnel-Skip-AntiPhishing-Page'],
 }));
 
 // ── Razorpay Webhook: capture raw body BEFORE express.json() strips it ───────
@@ -71,6 +72,7 @@ app.use('/api/reviews', reviewRoutes);
 app.use('/api', waitlistRoutes);
 app.use('/api', spaceRoutes);
 app.use('/api', couponRoutes);
+app.use('/api', guestRoutes);
 app.use('/api/events', eventRoutes);
 app.use('/events', eventRoutes);
 

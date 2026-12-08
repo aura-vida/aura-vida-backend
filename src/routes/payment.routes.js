@@ -1,6 +1,6 @@
 import express from 'express';
 import { createOrder, verifyPayment, handleWebhook, refundPayment, reconcilePaymentsHandler } from '../controllers/payment.controller.js';
-import { requireAuth, requireRole } from '../middleware/auth.middleware.js';
+import { requireAuth, optionalAuth } from '../middleware/auth.middleware.js';
 
 const router = express.Router();
 
@@ -77,7 +77,7 @@ const router = express.Router();
  *       404:
  *         description: Practitioner or service not found
  */
-router.post('/payments/create-order', requireAuth, requireRole('client'), createOrder);
+router.post('/payments/create-order', optionalAuth, createOrder);
 
 /**
  * @swagger
@@ -110,7 +110,7 @@ router.post('/payments/create-order', requireAuth, requireRole('client'), create
  *       400:
  *         description: Invalid signature or missing fields
  */
-router.post('/payments/verify', requireAuth, verifyPayment);
+router.post('/payments/verify', optionalAuth, verifyPayment);
 
 /**
  * @swagger

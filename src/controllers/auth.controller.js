@@ -1,9 +1,51 @@
-import { supabaseAuth } from '../config/supabase.js';
+import { supabase, supabaseAuth } from '../config/supabase.js';
 import { createUserProfile, getUserProfile } from '../models/user.model.js';
+import {
+    findAuthUserByEmail,
+    normalizeEmail,
+    issueGuestVerification,
+    verifyGuestSessionToken,
+    convertGuestToRegisteredUser,
+} from '../models/guest.model.js';
 
 export const register = async (req, res) => {
     try {
-        const { email, password, name, role = 'Customer', referral_code } = req.body;
+        const { email, password, name, phone, role = 'Customer', referral_code, guest_token } = req.body;
+        const normalizedEmail = normalizeEmail(email);
+
+        // Check if this email already belongs to an account in auth.users
+        const existingUser = await findAuthUserByEmail(normalizedEmail);
+        if (existingUser) {
+            if (existingUser.app_metadata?.is_guest === true) {
+                // Guest booked previously without a password — allow converting safely after verifying email ownership
+                const verifiedGuest = guest_token ? verifyGuestSessionToken(guest_token) : null;
+                if (verifiedGuest && normalizeEmail(verifiedGuest.email) === normalizedEmail) {
+                    const converted = await convertGuestToRegisteredUser({
+                        userId: existingUser.id,
+                        email: normalizedEmail,
+                        password,
+                        name,
+                        phone,
+                    });
+                    return res.status(201).json(converted);
+                }
+
+                const origin = req.headers.origin || (req.headers.referer ? new URL(req.headers.referer).origin : null);
+                await issueGuestVerification({
+                    email: normalizedEmail,
+                    purpose: 'guest_signup',
+                    siteUrl: origin || process.env.FRONTEND_URL || process.env.SITE_URL,
+                });
+
+                return res.status(200).json({
+                    requiresGuestVerification: true,
+                    email: normalizedEmail,
+                    message: 'We found previous guest bookings for this email. Enter the 6-digit verification code sent to your email to create your account and link your bookings.',
+                });
+            }
+
+            return res.status(409).json({ error: 'A user with this email address already exists.' });
+        }
 
         // 1. Create user in Supabase Auth (using anon-key client to avoid session contamination)
         // referral_code is passed via raw_user_meta_data so the handle_new_user()
@@ -12,7 +54,7 @@ export const register = async (req, res) => {
         // and neither party is ever credited when the referred user books.
         const normalizedReferralCode = referral_code ? String(referral_code).trim().toUpperCase() : null;
         const { data: authData, error: authError } = await supabaseAuth.auth.signUp({
-            email,
+            email: normalizedEmail,
             password,
             options: normalizedReferralCode ? { data: { referral_code: normalizedReferralCode } } : undefined,
         });
@@ -32,7 +74,10 @@ export const register = async (req, res) => {
         if (userId) {
             try {
                 // 2. Create profile + assign role using the SERVICE ROLE client (bypasses RLS)
-                userProfile = await createUserProfile(userId, name, email, role);
+                userProfile = await createUserProfile(userId, name, normalizedEmail, role);
+                if (phone && String(phone).trim()) {
+                    await supabase.from('profiles').update({ phone: String(phone).trim() }).eq('id', userId);
+                }
             } catch (profileError) {
                 console.error('Profile creation failed:', profileError);
             }
@@ -44,7 +89,8 @@ export const register = async (req, res) => {
             session: authData.session
         });
     } catch (error) {
-        res.status(500).json({ error: 'Internal Server Error' });
+        console.error('register error:', error);
+        res.status(error.statusCode || 500).json({ error: error.message || 'Internal Server Error' });
     }
 };
 
@@ -59,6 +105,12 @@ export const login = async (req, res) => {
 
         if (authError) {
             return res.status(401).json({ error: authError.message });
+        }
+
+        if (authData.user?.app_metadata?.is_guest === true) {
+            return res.status(401).json({
+                error: 'This email was used for guest checkout. Please use Guest Login or Create an account to set a password.',
+            });
         }
 
         // Fetch user profile using the SERVICE ROLE client
@@ -280,6 +332,13 @@ export const resetPassword = async (req, res) => {
 
         if (updateError) {
             return res.status(400).json({ error: updateError.message });
+        }
+
+        // If the user previously booked as a guest, promote them to a full registered user
+        if (verifyData.user?.app_metadata?.is_guest === true) {
+            await supabase.auth.admin.updateUserById(verifyData.user.id, {
+                app_metadata: { ...(verifyData.user.app_metadata || {}), is_guest: false },
+            }).catch(() => {});
         }
 
         // Log out immediately after reset for security
