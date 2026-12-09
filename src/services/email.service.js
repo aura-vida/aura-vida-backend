@@ -47,6 +47,85 @@ const initTransporter = async () => {
 };
 
 /**
+ * ─── Microsoft Graph (OAuth2 client credentials) ───────────────────────────
+ * Used instead of SMTP when MS_TENANT_ID, MS_CLIENT_ID and MS_CLIENT_SECRET are set.
+ * Works with MFA-enabled Microsoft 365 mailboxes (no password involved).
+ * Requires an Entra app registration with the Microsoft Graph *application*
+ * permission "Mail.Send" (admin consent granted).
+ */
+const isGraphConfigured = () =>
+    Boolean(process.env.MS_TENANT_ID && process.env.MS_CLIENT_ID && process.env.MS_CLIENT_SECRET);
+
+let graphToken = null; // { accessToken, expiresAt }
+
+const getGraphAccessToken = async () => {
+    if (graphToken && graphToken.expiresAt - 60_000 > Date.now()) {
+        return graphToken.accessToken;
+    }
+
+    const res = await fetch(
+        `https://login.microsoftonline.com/${process.env.MS_TENANT_ID}/oauth2/v2.0/token`,
+        {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+                client_id: process.env.MS_CLIENT_ID,
+                client_secret: process.env.MS_CLIENT_SECRET,
+                scope: 'https://graph.microsoft.com/.default',
+                grant_type: 'client_credentials',
+            }),
+        }
+    );
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(`Token request failed (${res.status}): ${data.error_description || data.error || 'unknown error'}`);
+    }
+
+    graphToken = {
+        accessToken: data.access_token,
+        expiresAt: Date.now() + data.expires_in * 1000,
+    };
+    return graphToken.accessToken;
+};
+
+const sendViaGraph = async ({ to, subject, html }) => {
+    // Mailbox to send from (must exist in the tenant)
+    const sender = process.env.MS_SENDER || process.env.SMTP_USER;
+    if (!sender) throw new Error('MS_SENDER (or SMTP_USER) is not set');
+
+    const recipients = (Array.isArray(to) ? to : String(to).split(','))
+        .map((addr) => addr.trim())
+        .filter(Boolean)
+        .map((address) => ({ emailAddress: { address } }));
+
+    const accessToken = await getGraphAccessToken();
+    const res = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(sender)}/sendMail`, {
+        method: 'POST',
+        headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+            message: {
+                subject,
+                body: { contentType: 'HTML', content: html },
+                toRecipients: recipients,
+            },
+            saveToSentItems: true,
+        }),
+    });
+
+    if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(`Graph sendMail failed (${res.status}): ${data.error?.message || 'unknown error'}`);
+    }
+
+    console.log(`✅ [EMAIL SERVICE] Message sent via Microsoft Graph from ${sender}`);
+    return { messageId: res.headers.get('request-id') || 'graph', provider: 'graph' };
+};
+
+/**
  * Sends an email using the configured transporter.
  * If using Ethereal email, it logs the Preview URL to the console.
  * 
@@ -56,6 +135,15 @@ const initTransporter = async () => {
  * @param {string} options.html - HTML body
  */
 export const sendEmail = async ({ to, subject, html }) => {
+    if (isGraphConfigured()) {
+        try {
+            return await sendViaGraph({ to, subject, html });
+        } catch (error) {
+            console.error('❌ [EMAIL SERVICE] Error sending email via Microsoft Graph:', error.message);
+            return null;
+        }
+    }
+
     try {
         const mailTransporter = await initTransporter();
         const fromAddress = process.env.SMTP_FROM || (process.env.SMTP_USER ? `"Kusala" <${process.env.SMTP_USER}>` : '"Kusala" <hello@kusala.in>');

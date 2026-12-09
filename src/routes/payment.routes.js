@@ -1,6 +1,6 @@
 import express from 'express';
 import { createOrder, verifyPayment, handleWebhook, refundPayment, reconcilePaymentsHandler } from '../controllers/payment.controller.js';
-import { requireAuth, optionalAuth } from '../middleware/auth.middleware.js';
+import { requireAuth, requireRole, optionalAuth } from '../middleware/auth.middleware.js';
 
 const router = express.Router();
 
