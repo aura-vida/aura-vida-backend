@@ -4,6 +4,8 @@ name: Deploy Kusala Backend
   push:
     branches:
       - main
+  workflow_dispatch:
+         
 
 jobs:
   deploy:
