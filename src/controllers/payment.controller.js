@@ -11,6 +11,7 @@ import { getPractitionerBySlug } from '../models/practitioner.model.js';
 import { getServiceById } from '../models/service.model.js';
 import { istToUtcIso } from '../utils/timezone.js';
 import { resolveCoupon } from '../models/coupon.model.js';
+import { resolveOrCreateGuestUser } from '../models/guest.model.js';
 
 // Configurable GST/tax toggle. Temporarily set to false to disable GST/tax platform-wide.
 // To re-enable in the future, set ENABLE_GST = true or set ENABLE_GST=true in environment variables.
@@ -39,10 +40,31 @@ export const createOrder = async (req, res) => {
             mode = 'offline', pin, meeting_location,
             group_size = 1, attendees = [], coupon_code,
             space_id, duration_hours = 1,
+            guest_email, guest_name, guest_phone,
         } = req.body;
 
         if (!service_id || !practitioner_slug || !date || !time) {
             return res.status(400).json({ error: 'service_id, practitioner_slug, date, and time are required.' });
+        }
+
+        const isGuestCheckout = !req.user;
+        let effectiveUserId;
+        let effectiveEmail;
+
+        if (req.user) {
+            if (req.user.role !== 'client') {
+                return res.status(403).json({ error: 'Forbidden: requires [client] role' });
+            }
+            effectiveUserId = req.user.id;
+            effectiveEmail = (req.user.email || '').trim().toLowerCase();
+        } else {
+            const resolved = await resolveOrCreateGuestUser({
+                email: guest_email,
+                name: guest_name,
+                phone: guest_phone,
+            });
+            effectiveUserId = resolved.userId;
+            effectiveEmail = resolved.email;
         }
 
         // `date`/`time` are always IST wall-clock (this platform is India-only) —
@@ -50,11 +72,12 @@ export const createOrder = async (req, res) => {
         const scheduled_at = istToUtcIso(date, time);
 
         // 1. Fetch denormalized fields the eventual booking row requires
-        const [practitioner, service, clientName] = await Promise.all([
+        const [practitioner, service, profileName] = await Promise.all([
             getPractitionerBySlug(practitioner_slug),
             getServiceById(service_id),
-            getProfileName(req.user.id),
+            getProfileName(effectiveUserId),
         ]);
+        const clientName = profileName || (guest_name ? String(guest_name).trim() : null) || effectiveEmail.split('@')[0] || 'Guest';
 
         // 2. Compute amount based on selected mode (studio, online, centre, host) and group size.
         const size = Math.max(1, group_size || 1);
@@ -95,7 +118,7 @@ export const createOrder = async (req, res) => {
         let couponCode = null;
         let discountPercent = 0;
         if (coupon_code) {
-            const coupon = await resolveCoupon(coupon_code, req.user.id, originalSubtotalInr);
+            const coupon = await resolveCoupon(coupon_code, effectiveUserId, originalSubtotalInr);
             couponCode = coupon.code;
             discountPercent = Number(coupon.discount_percent);
         }
@@ -178,12 +201,16 @@ export const createOrder = async (req, res) => {
         const totalInr = subtotalInr + taxInr + spaceSubtotalInr + spaceGstInr;
         const amountPaise = Math.round(totalInr * 100);
 
-        // 3. Fetch referral credit for the customer
-        const { data: profile } = await supabase
-            .from('profiles')
-            .select('full_name, credit_inr')
-            .eq('id', req.user.id)
-            .maybeSingle();
+        // 3. Fetch referral credit for authenticated customer (never for unauthenticated guest checkouts)
+        let profile = null;
+        if (!isGuestCheckout) {
+            const { data: profileData } = await supabase
+                .from('profiles')
+                .select('full_name, credit_inr')
+                .eq('id', effectiveUserId)
+                .maybeSingle();
+            profile = profileData;
+        }
 
         const referralCredit = Number(profile?.credit_inr ?? 0);
 
@@ -205,13 +232,14 @@ export const createOrder = async (req, res) => {
             groupSize: size,
             customer: {
                 name: profile?.full_name || clientName || '',
-                email: req.user.email || '',
-                phone: '',
-                userId: req.user.id,
+                email: effectiveEmail || '',
+                phone: (isGuestCheckout ? String(guest_phone || '').trim() : req.user?.phone || '') || '',
+                userId: effectiveUserId,
+                isGuest: isGuestCheckout,
             },
             referralCredit,
             bookingPayload: {
-                client_id: req.user.id,
+                client_id: effectiveUserId,
                 client_name: clientName,
                 practitioner_slug,
                 practitioner_name: practitioner.name,
@@ -225,6 +253,8 @@ export const createOrder = async (req, res) => {
                 meeting_location: meeting_location || null,
                 pin: pin || null,
                 space_pricing_snapshot: spacePricingSnapshot || null,
+                guest_email: isGuestCheckout ? effectiveEmail : null,
+                is_guest: isGuestCheckout,
             },
         });
 

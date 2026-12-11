@@ -1,4 +1,5 @@
 import { supabase, supabaseAuth } from '../config/supabase.js';
+import { verifyGuestSessionToken } from '../models/guest.model.js';
 
 /**
  * requireAuth - verifies the Bearer JWT token
@@ -95,4 +96,38 @@ export const optionalAuth = async (req, res, next) => {
         // Continue gracefully
     }
     next();
+};
+
+/**
+ * requireGuestAuth - verifies a signed Guest Session Token (`Authorization: Guest <token>` or `X-Guest-Token`)
+ */
+export const requireGuestAuth = (req, res, next) => {
+    try {
+        const authHeader = req.headers.authorization || '';
+        const headerToken = req.headers['x-guest-token'];
+        let token = null;
+
+        if (authHeader.startsWith('Guest ')) {
+            token = authHeader.slice(6).trim();
+        } else if (typeof headerToken === 'string' && headerToken.trim()) {
+            token = headerToken.trim();
+        }
+
+        if (!token) {
+            return res.status(401).json({ error: 'Guest verification required. Please verify your email.' });
+        }
+
+        const decoded = verifyGuestSessionToken(token);
+        if (!decoded) {
+            return res.status(401).json({ error: 'Your guest session has expired. Please verify your email again.' });
+        }
+
+        req.guest = {
+            email: decoded.email,
+            userId: decoded.userId || null,
+        };
+        next();
+    } catch (error) {
+        res.status(401).json({ error: 'Invalid guest session.' });
+    }
 };

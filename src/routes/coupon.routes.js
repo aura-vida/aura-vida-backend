@@ -6,7 +6,7 @@ import {
     adminUpdateCoupon,
     adminDeleteCoupon,
 } from '../controllers/coupon.controller.js';
-import { requireAuth, requireRole } from '../middleware/auth.middleware.js';
+import { requireAuth, requireRole, optionalAuth } from '../middleware/auth.middleware.js';
 
 const router = express.Router();
 
@@ -57,7 +57,7 @@ const router = express.Router();
  *       400:
  *         description: Unknown/inactive code, or already used (not the client's first booking)
  */
-router.post('/coupons/validate', requireAuth, requireRole('client'), validateCoupon);
+router.post('/coupons/validate', optionalAuth, validateCoupon);
 
 // ─── Admin CRUD ───────────────────────────────────────────────────────────────
 

@@ -78,6 +78,8 @@ export const createRazorpayOrder = async ({
                 coupon_code: couponCode || null,
                 discount_percent: discountPercent || 0,
                 discount_inr: discountInr || 0,
+                is_guest: Boolean(customer?.isGuest),
+                guest_email: customer?.isGuest ? (customer?.email || null) : null,
             },
             booking_payload: bookingPayload,
             status: 'created',
@@ -296,29 +298,50 @@ export const markOrderPaidAndConfirmBooking = async (orderId, paymentId) => {
             // New payment-first path: payment is verified, so create the
             // booking now — directly as `confirmed`. Nothing is registered
             // if the customer never reaches this point.
-            const { data: newBooking, error } = await supabase
+            const baseBookingRow = {
+                client_id: booking.client_id,
+                client_name: booking.client_name,
+                practitioner_slug: booking.practitioner_slug,
+                practitioner_name: booking.practitioner_name,
+                item_id: booking.item_id,
+                amount: order.amount ?? booking.amount,
+                currency: booking.currency || 'INR',
+                mode: booking.mode,
+                pin: booking.pin || null,
+                scheduled_at: booking.scheduled_at,
+                status: 'confirmed',
+                group_size: booking.group_size || 1,
+                attendees: booking.attendees || [],
+                meeting_location: updatedLocation,
+                razorpay_order_id: orderId,
+            };
+
+            const extendedBookingRow = {
+                ...baseBookingRow,
+                ...(booking.guest_email ? { guest_email: booking.guest_email } : {}),
+                ...(booking.is_guest !== undefined ? { is_guest: Boolean(booking.is_guest) } : {}),
+            };
+
+            let { data: newBooking, error } = await supabase
                 .from('bookings')
-                .insert([{
-                    client_id: booking.client_id,
-                    client_name: booking.client_name,
-                    practitioner_slug: booking.practitioner_slug,
-                    practitioner_name: booking.practitioner_name,
-                    item_id: booking.item_id,
-                    amount: order.amount ?? booking.amount,
-                    currency: booking.currency || 'INR',
-                    mode: booking.mode,
-                    pin: booking.pin || null,
-                    scheduled_at: booking.scheduled_at,
-                    status: 'confirmed',
-                    group_size: booking.group_size || 1,
-                    attendees: booking.attendees || [],
-                    meeting_location: updatedLocation,
-                    razorpay_order_id: orderId,
-                }])
+                .insert([extendedBookingRow])
                 .select()
                 .single();
+
+            // Safe fallback if `guest_email` / `is_guest` migration columns haven't been added yet
+            if (error && (
+                ['PGRST204', '42703'].includes(error.code) ||
+                /guest_email|is_guest|could not find|column/i.test(error.message || '')
+            )) {
+                ({ data: newBooking, error } = await supabase
+                    .from('bookings')
+                    .insert([baseBookingRow])
+                    .select()
+                    .single());
+            }
+
             bookingErr = error;
-            if (!error) {
+            if (!error && newBooking) {
                 bookingId = newBooking.id;
                 await supabase.from('orders').update({ booking_id: bookingId }).eq('razorpay_order_id', orderId);
             }
@@ -431,8 +454,20 @@ export const markOrderPaidAndConfirmBooking = async (orderId, paymentId) => {
                       </div>`
                     : `<p style="color:#555;">Your practitioner will share the session location details separately.</p>`;
 
-                const emailPromises = allRecipients.map(({ name, email }) =>
-                    sendEmail({
+                const isGuestBooking = Boolean(order.details?.is_guest || booking?.is_guest);
+                const frontendBase = (process.env.FRONTEND_URL || 'https://kusala.in').replace(/\/+$/, '');
+
+                const emailPromises = allRecipients.map(({ name, email }) => {
+                    const guestLoginUrl = `${frontendBase}/guest-login?email=${encodeURIComponent(email)}`;
+                    const guestSection = isGuestBooking
+                        ? `
+                          <div style="margin:20px 0;padding:16px;border-radius:12px;background:#f7f5f0;border:1px solid #e5e0d5;">
+                            <p style="margin:0 0 8px 0;font-size:13px;color:#333;font-weight:600;">Manage or view your booking anytime</p>
+                            <p style="margin:0 0 12px 0;font-size:12px;color:#666;">Booked as a guest? Access your session details without a password using Guest Login, or create a permanent account later with this email.</p>
+                            <a href="${guestLoginUrl}" style="display:inline-block;background:#fff;color:#1a5c38;border:1px solid #1a5c38;padding:10px 20px;border-radius:9999px;font-weight:600;font-size:13px;text-decoration:none;">View Booking via Guest Login</a>
+                          </div>`
+                        : '';
+                    return sendEmail({
                         to: email,
                         subject: `Your Kusala Session is Confirmed ✨`,
                         html: `
@@ -447,12 +482,13 @@ export const markOrderPaidAndConfirmBooking = async (orderId, paymentId) => {
                               ${booking?.group_size > 1 ? `<tr><td style="padding:8px 0;color:#888;">Group size</td><td style="padding:8px 0;font-weight:600;">${booking.group_size} people</td></tr>` : ''}
                             </table>
                             ${meetSection}
+                            ${guestSection}
                             <hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0;">
                             <p style="font-size:12px;color:#aaa;">Kusala &bull; Questions? Reply to this email or visit kusala.in</p>
                           </div>
                         `,
-                    })
-                );
+                    });
+                });
 
                 await Promise.allSettled(emailPromises);
                 console.log(`✅ [EMAIL] Sent confirmation emails to ${allRecipients.length} attendee(s).`);

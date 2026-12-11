@@ -5,19 +5,31 @@ import {
     updateCouponById,
     deleteCouponById,
 } from '../models/coupon.model.js';
+import { findAuthUserByEmail, isValidEmail } from '../models/guest.model.js';
 
-// ─── COUPON-001: Validate a coupon code for the current user ────────────────
+// ─── COUPON-001: Validate a coupon code for the current user or guest ───────
 // Used by the booking page to show the discount before checkout. createOrder
 // independently re-validates the same way — this endpoint is for preview
 // only and is never trusted as the source of truth for pricing.
 export const validateCoupon = async (req, res) => {
     try {
-        const { code, amount } = req.body;
+        const { code, amount, email } = req.body;
         if (!code) return res.status(400).json({ error: 'code is required.' });
+
+        let userId = null;
+        if (req.user) {
+            if (req.user.role !== 'client') {
+                return res.status(403).json({ error: 'Forbidden: requires [client] role' });
+            }
+            userId = req.user.id;
+        } else if (email && isValidEmail(email)) {
+            const existing = await findAuthUserByEmail(email);
+            userId = existing?.id || null;
+        }
 
         // `amount` (session subtotal in INR, before tax) lets a minimum-booking-amount
         // rule be checked at preview time too, not just silently at actual checkout.
-        const coupon = await resolveCoupon(code, req.user.id, Number(amount) || 0);
+        const coupon = await resolveCoupon(code, userId, Number(amount) || 0);
         res.status(200).json({ valid: true, code: coupon.code, discountPercent: Number(coupon.discount_percent) });
     } catch (err) {
         const status = err.statusCode || 500;

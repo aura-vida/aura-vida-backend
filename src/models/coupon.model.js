@@ -60,6 +60,7 @@ const getCouponByCode = async (code) => {
 };
 
 const userHasConfirmedBooking = async (userId) => {
+    if (!userId) return false;
     const { count, error } = await supabase
         .from('bookings')
         .select('*', { count: 'exact', head: true })
