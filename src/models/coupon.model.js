@@ -2,13 +2,38 @@ import { supabase } from '../config/supabase.js';
 
 // ─── Admin CRUD ───────────────────────────────────────────────────────────────
 
-export const listCoupons = async () => {
-    const { data, error } = await supabase
+export const listCoupons = async (filters = {}) => {
+    const page = Math.max(1, parseInt(filters.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(filters.limit) || 10));
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
+
+    let query = supabase
         .from('coupons')
-        .select('*')
+        .select('*', { count: 'exact' })
         .order('created_at', { ascending: false });
+
+    if (filters.is_active !== undefined && filters.is_active !== '') {
+        query = query.eq('is_active', filters.is_active === true || filters.is_active === 'true');
+    }
+    if (filters.search) {
+        query = query.ilike('code', `%${String(filters.search).trim()}%`);
+    }
+
+    query = query.range(from, to);
+
+    const { data, error, count } = await query;
     if (error) throw error;
-    return data;
+    const total = count || 0;
+    return {
+        data: data || [],
+        pagination: {
+            page,
+            limit,
+            total,
+            totalPages: Math.ceil(total / limit),
+        },
+    };
 };
 
 export const createCoupon = async (fields) => {

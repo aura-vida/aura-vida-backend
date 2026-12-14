@@ -41,8 +41,8 @@ export const validateCoupon = async (req, res) => {
 
 export const adminListCoupons = async (req, res) => {
     try {
-        const coupons = await listCoupons();
-        res.status(200).json({ coupons });
+        const { data, pagination } = await listCoupons(req.query);
+        res.status(200).json({ coupons: data, pagination });
     } catch (err) {
         console.error('adminListCoupons error:', err);
         res.status(500).json({ error: 'Failed to fetch coupons' });

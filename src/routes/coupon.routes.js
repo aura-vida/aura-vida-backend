@@ -65,13 +65,36 @@ router.post('/coupons/validate', optionalAuth, validateCoupon);
  * @swagger
  * /api/admin/coupons:
  *   get:
- *     summary: List all coupons (admin)
+ *     summary: List all coupons with pagination (admin)
  *     tags: [Coupons]
  *     security:
  *       - BearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema: { type: integer, default: 1 }
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 10, maximum: 100 }
+ *       - in: query
+ *         name: search
+ *         schema: { type: string }
+ *         description: Filter by coupon code substring
+ *       - in: query
+ *         name: is_active
+ *         schema: { type: boolean }
+ *         description: Filter by active status
  *     responses:
  *       200:
- *         description: All coupons.
+ *         description: Paginated list of coupons.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 coupons: { type: array, items: { type: object } }
+ *                 pagination:
+ *                   $ref: '#/components/schemas/Pagination'
  *   post:
  *     summary: Create a coupon (admin)
  *     tags: [Coupons]
