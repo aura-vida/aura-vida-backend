@@ -134,7 +134,7 @@ const sendViaGraph = async ({ to, subject, html }) => {
  * @param {string} options.subject - Subject line
  * @param {string} options.html - HTML body
  */
-export const sendEmail = async ({ to, subject, html }) => {
+export const sendEmail = async ({ to, subject, html, replyTo }) => {
     if (isGraphConfigured()) {
         try {
             return await sendViaGraph({ to, subject, html });
@@ -150,6 +150,7 @@ export const sendEmail = async ({ to, subject, html }) => {
         const info = await mailTransporter.sendMail({
             from: fromAddress, // sender address
             to: Array.isArray(to) ? to.join(', ') : to, // list of receivers
+            ...(replyTo ? { replyTo } : {}),
             subject,
             html,
         });

@@ -1,5 +1,6 @@
 import express from 'express';
 import * as contactController from '../controllers/contact.controller.js';
+import { optionalAuth } from '../middleware/auth.middleware.js';
 
 const router = express.Router();
 
@@ -7,7 +8,7 @@ const router = express.Router();
  * @swagger
  * /api/contact:
  *   post:
- *     summary: Submit a contact enquiry (CONTACT)
+ *     summary: Submit a contact enquiry or support query (CONTACT)
  *     tags: [Contact]
  *     requestBody:
  *       required: true
@@ -23,13 +24,20 @@ const router = express.Router();
  *                 type: string
  *               phone:
  *                 type: string
+ *               category:
+ *                 type: string
+ *               subject:
+ *                 type: string
  *               message:
  *                 type: string
+ *               type:
+ *                 type: string
+ *                 description: Optional enquiry type (e.g. query, waitlist)
  *     responses:
  *       201:
- *         description: Enquiry submitted successfully
+ *         description: Enquiry submitted and emailed successfully
  */
-router.post('/', contactController.submitEnquiry);
+router.post('/', optionalAuth, contactController.submitEnquiry);
 
 export default router;
 
