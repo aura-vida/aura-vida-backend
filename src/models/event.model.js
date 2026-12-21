@@ -12,6 +12,7 @@ export const ORIGINAL_EVENT_GST_PERCENTAGE = process.env.EVENT_GST_PERCENTAGE
     ? Number(process.env.EVENT_GST_PERCENTAGE)
     : 5;
 export const EVENT_GST_PERCENTAGE = ENABLE_GST ? ORIGINAL_EVENT_GST_PERCENTAGE : 0;
+export const BOOKING_FEE_INR = 99;
 
 // ─── Static Events Catalog ───────────────────────────────────────────────────
 export const STATIC_EVENTS = {
@@ -65,15 +66,17 @@ export const calculateEventPrice = (basePriceInr, gstPercent = EVENT_GST_PERCENT
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
     const unitPrice = Number(basePriceInr);
     const base = unitPrice * qty;
+    const bookingFeeInr = BOOKING_FEE_INR;
     const gstRate = ENABLE_GST ? Number(gstPercent) : 0;
     const gstAmount = ENABLE_GST ? Math.round((base * gstRate) / 100) : 0;
-    const totalAmount = base + gstAmount;
+    const totalAmount = base + gstAmount + bookingFeeInr;
     const amountPaise = totalAmount * 100;
 
     return {
         unitPrice,
         ticketQuantity: qty,
         baseAmount: base,
+        bookingFeeInr,
         gstPercentage: gstRate,
         gstAmount,
         totalAmount,
@@ -254,6 +257,7 @@ export const createEventBookingOrder = async ({
             ticket_quantity: String(pricing.ticketQuantity),
             ticket_price: String(pricing.unitPrice),
             base_amount: String(pricing.baseAmount),
+            booking_fee_inr: String(pricing.bookingFeeInr),
             gst_amount: String(pricing.gstAmount),
             total_amount: String(pricing.totalAmount),
         },
@@ -313,6 +317,7 @@ export const createEventBookingOrder = async ({
                     ticket_quantity: pricing.ticketQuantity,
                     ticket_price: pricing.unitPrice,
                     base_amount: pricing.baseAmount,
+                    booking_fee_inr: pricing.bookingFeeInr,
                     gst_percentage: pricing.gstPercentage,
                     gst_amount: pricing.gstAmount,
                     total_amount: pricing.totalAmount,
@@ -323,7 +328,11 @@ export const createEventBookingOrder = async ({
             }])
             .then();
 
-        savedBooking = { id: razorpayOrder.id, ...bookingRow };
+        savedBooking = { id: razorpayOrder.id, booking_fee_inr: pricing.bookingFeeInr, ...bookingRow };
+    }
+
+    if (savedBooking && savedBooking.booking_fee_inr === undefined) {
+        savedBooking.booking_fee_inr = pricing.bookingFeeInr;
     }
 
     return {
@@ -440,6 +449,9 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
             ticket_quantity: qty,
             ticket_price: unitPrice,
             base_amount: Number(ord?.details?.base_amount) || (unitPrice * qty),
+            booking_fee_inr: ord?.details?.booking_fee_inr !== undefined
+                ? Number(ord.details.booking_fee_inr)
+                : Math.max(0, Number(ord?.details?.total_amount || 0) - (Number(ord?.details?.base_amount) || (unitPrice * qty)) - Number(ord?.details?.gst_amount || 0)),
             gst_percentage: Number(ord?.details?.gst_percentage) || 5,
             gst_amount: Number(ord?.details?.gst_amount) || 0,
             total_amount: Number(ord?.details?.total_amount) || (unitPrice * qty),
@@ -454,6 +466,12 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
     } else {
         booking.ticket_quantity = Number(booking.ticket_quantity) || 1;
         booking.ticket_price = Number(booking.ticket_price) || Math.round(Number(booking.base_amount) / booking.ticket_quantity);
+        if (booking.booking_fee_inr === undefined) {
+            booking.booking_fee_inr = Math.max(
+                0,
+                Number(booking.total_amount) - Number(booking.base_amount) - Number(booking.gst_amount || 0)
+            );
+        }
     }
 
     // 3. Send email confirmation to customer
@@ -461,6 +479,7 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
         const evt = getStaticEvent(booking.event_id) || STATIC_EVENTS['breathe-release-return'];
         const ticketQty = Number(booking.ticket_quantity) || 1;
         const ticketUnit = Number(booking.ticket_price) || Math.round(Number(booking.base_amount) / ticketQty);
+        const bookingFeeInr = Number(booking.booking_fee_inr ?? 0);
 
         await sendEmail({
             to: booking.customer_email,
@@ -506,6 +525,10 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
                                     <td style="padding: 4px 0;">Subtotal</td>
                                     <td style="padding: 4px 0; text-align: right;">₹${Number(booking.base_amount).toLocaleString('en-IN')}</td>
                                 </tr>
+                                ${bookingFeeInr > 0 ? `<tr>
+                                    <td style="padding: 4px 0;">Booking Fee (Non-refundable)</td>
+                                    <td style="padding: 4px 0; text-align: right;">₹${bookingFeeInr.toLocaleString('en-IN')}</td>
+                                </tr>` : ''}
                                 ${Number(booking.gst_amount) > 0 ? `<tr>
                                     <td style="padding: 4px 0;">GST (${booking.gst_percentage}%)</td>
                                     <td style="padding: 4px 0; text-align: right;">₹${Number(booking.gst_amount).toLocaleString('en-IN')}</td>
@@ -572,10 +595,12 @@ export const getEventBookings = async ({ userId = null, email = null, isAdmin = 
             return data.map((b) => {
                 const qty = Number(b.ticket_quantity) || 1;
                 const unitPrice = Number(b.ticket_price) || Math.round(Number(b.base_amount) / qty);
+                const bookingFeeInr = Math.max(0, Number(b.total_amount) - Number(b.base_amount) - Number(b.gst_amount || 0));
                 return {
                     ...b,
                     ticket_quantity: qty,
                     ticket_price: unitPrice,
+                    booking_fee_inr: bookingFeeInr,
                 };
             });
         }
@@ -613,6 +638,9 @@ export const getEventBookings = async ({ userId = null, email = null, isAdmin = 
                 ticket_quantity: qty,
                 ticket_price: unitPrice,
                 base_amount: Number(o.details?.base_amount) || (unitPrice * qty),
+                booking_fee_inr: o.details?.booking_fee_inr !== undefined
+                    ? Number(o.details.booking_fee_inr)
+                    : Math.max(0, Number(o.details?.total_amount || 0) - (Number(o.details?.base_amount) || (unitPrice * qty)) - Number(o.details?.gst_amount || 0)),
                 gst_percentage: Number(o.details?.gst_percentage) || 5,
                 gst_amount: Number(o.details?.gst_amount) || 0,
                 total_amount: Number(o.details?.total_amount) || (unitPrice * qty),
@@ -647,6 +675,7 @@ export const getEventBookingById = async (id) => {
                 ...data,
                 ticket_quantity: qty,
                 ticket_price: unitPrice,
+                booking_fee_inr: Math.max(0, Number(data.total_amount) - Number(data.base_amount) - Number(data.gst_amount || 0)),
             };
         }
     } catch (err) {
@@ -675,6 +704,9 @@ export const getEventBookingById = async (id) => {
         ticket_quantity: qty,
         ticket_price: unitPrice,
         base_amount: Number(ord.details?.base_amount) || (unitPrice * qty),
+        booking_fee_inr: ord.details?.booking_fee_inr !== undefined
+            ? Number(ord.details.booking_fee_inr)
+            : Math.max(0, Number(ord.details?.total_amount || 0) - (Number(ord.details?.base_amount) || (unitPrice * qty)) - Number(ord.details?.gst_amount || 0)),
         gst_percentage: Number(ord.details?.gst_percentage) || 5,
         gst_amount: Number(ord.details?.gst_amount) || 0,
         total_amount: Number(ord.details?.total_amount) || (unitPrice * qty),

@@ -18,6 +18,7 @@ import { resolveOrCreateGuestUser } from '../models/guest.model.js';
 export const ENABLE_GST = process.env.ENABLE_GST === 'true'; // defaults to false (disabled)
 export const ORIGINAL_SESSION_TAX_RATE = 0.05;
 export const SESSION_TAX_RATE = ENABLE_GST ? ORIGINAL_SESSION_TAX_RATE : 0;
+export const BOOKING_FEE_INR = 99;
 
 // ─── Helper: fetch profile full_name for client_name denorm ──────────────────
 const getProfileName = async (userId) => {
@@ -193,12 +194,11 @@ export const createOrder = async (req, res) => {
             }
         }
 
-        // Flat tax on the (post-coupon) session subtotal. This, not any
-        // client-sent value, is the authoritative amount — the frontend only
-        // mirrors this for preview.
-        // When ENABLE_GST is false, tax is 0 and total is strictly the base subtotals.
+        // Flat tax on the (post-coupon) session subtotal + flat non-refundable booking fee
+        // once per booking (never discounted by percentage coupons).
         const taxInr = ENABLE_GST ? Math.round(subtotalInr * SESSION_TAX_RATE) : 0;
-        const totalInr = subtotalInr + taxInr + spaceSubtotalInr + spaceGstInr;
+        const bookingFeeInr = BOOKING_FEE_INR;
+        const totalInr = subtotalInr + taxInr + spaceSubtotalInr + spaceGstInr + bookingFeeInr;
         const amountPaise = Math.round(totalInr * 100);
 
         // 3. Fetch referral credit for authenticated customer (never for unauthenticated guest checkouts)
@@ -224,6 +224,7 @@ export const createOrder = async (req, res) => {
             originalSubtotalInr,
             spaceSubtotalInr,
             spaceGstInr,
+            bookingFeeInr,
             couponCode,
             discountPercent,
             discountInr,
@@ -272,6 +273,7 @@ export const createOrder = async (req, res) => {
             taxRate: SESSION_TAX_RATE,
             spaceSubtotalInr,
             spaceGstInr,
+            bookingFeeInr,
             totalInr,
             couponCode,
             discountPercent,

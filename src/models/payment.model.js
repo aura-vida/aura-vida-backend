@@ -28,7 +28,7 @@ const razorpayRequest = async (path, method = 'POST', body = null) => {
 export const createRazorpayOrder = async ({
     serviceId, amountPaise, subtotalInr, taxInr, originalSubtotalInr, couponCode, discountPercent, discountInr,
     serviceName, groupSize = 1, customer, referralCredit = 0, bookingPayload,
-    spaceSubtotalInr = 0, spaceGstInr = 0,
+    spaceSubtotalInr = 0, spaceGstInr = 0, bookingFeeInr = 0,
 }) => {
     // Apply referral credit on top (never go below ₹1 i.e. 100 paise, which is Razorpay's minimum)
     const creditPaise = referralCredit * 100;
@@ -48,6 +48,7 @@ export const createRazorpayOrder = async ({
             tax_inr: String(taxInr ?? ''),
             space_subtotal_inr: String(spaceSubtotalInr ?? 0),
             space_gst_inr: String(spaceGstInr ?? 0),
+            booking_fee_inr: String(bookingFeeInr ?? 0),
             ...(couponCode ? { coupon_code: couponCode, discount_inr: String(discountInr ?? '') } : {}),
         },
     });
@@ -74,6 +75,7 @@ export const createRazorpayOrder = async ({
                 tax_inr: taxInr,
                 space_subtotal_inr: spaceSubtotalInr,
                 space_gst_inr: spaceGstInr,
+                booking_fee_inr: bookingFeeInr,
                 original_subtotal_inr: originalSubtotalInr,
                 coupon_code: couponCode || null,
                 discount_percent: discountPercent || 0,
@@ -169,6 +171,7 @@ const sendPaymentReceiptEmail = async (order, paymentId) => {
               ${originalSubtotalInr ? `<tr><td style="padding:6px 0;color:#888;">Session Price</td><td style="padding:6px 0;text-align:right;">₹${originalSubtotalInr.toLocaleString('en-IN')}</td></tr>` : ''}
               ${couponCode && discountInr > 0 ? `<tr><td style="padding:6px 0;color:#1a5c38;">Coupon ${couponCode} (−${order.details?.discount_percent}%)</td><td style="padding:6px 0;text-align:right;color:#1a5c38;">−₹${discountInr.toLocaleString('en-IN')}</td></tr>` : ''}
               ${order.details?.space_subtotal_inr ? `<tr><td style="padding:6px 0;color:#888;">Partner Space Fee</td><td style="padding:6px 0;text-align:right;">₹${Number(order.details.space_subtotal_inr).toLocaleString('en-IN')}</td></tr>` : ''}
+              ${Number(order.details?.booking_fee_inr ?? 0) > 0 ? `<tr><td style="padding:6px 0;color:#888;">Booking Fee (non-refundable)</td><td style="padding:6px 0;text-align:right;">₹${Number(order.details.booking_fee_inr).toLocaleString('en-IN')}</td></tr>` : ''}
               ${taxInr ? `<tr><td style="padding:6px 0;color:#888;">Tax (5%)</td><td style="padding:6px 0;text-align:right;">₹${taxInr.toLocaleString('en-IN')}</td></tr>` : ''}
               ${creditInr > 0 ? `<tr><td style="padding:6px 0;color:#1a5c38;">Referral Credit Applied</td><td style="padding:6px 0;text-align:right;color:#1a5c38;">−₹${creditInr.toLocaleString('en-IN')}</td></tr>` : ''}
             </table>
@@ -658,16 +661,15 @@ export const createRefund = async (bookingId, reason = 'requested_by_customer') 
     if (error || !order) throw Object.assign(new Error('No paid order found for this booking.'), { statusCode: 404 });
     if (!order.razorpay_payment_id) throw Object.assign(new Error('Payment ID missing on order.'), { statusCode: 422 });
 
-    // Refund only the session price, excluding the non-refundable 5% tax.
-    // Orders created before the tax feature have no `subtotal_inr` on record —
-    // those never had tax applied in the first place, so refund them in full.
+    // Refund only the session + space subtotal, excluding non-refundable tax and booking fee.
     const subtotalInr = Number(order.details?.subtotal_inr ?? 0);
     const spaceSubtotalInr = Number(order.details?.space_subtotal_inr ?? 0);
+    const nonRefundableBookingFeeInr = Number(order.details?.booking_fee_inr ?? 0);
+    const bookingFeePaise = Math.round(nonRefundableBookingFeeInr * 100);
     const subtotalPaise = Math.round((subtotalInr + spaceSubtotalInr) * 100);
-    // Never refund more than was actually charged (covers the case where
-    // referral credit reduced the amount actually paid below the subtotal).
-    const refundAmount = subtotalPaise > 0 ? Math.min(subtotalPaise, order.amount) : order.amount;
-    const nonRefundableTaxPaise = order.amount - refundAmount;
+    const maxAfterBookingFee = Math.max(0, order.amount - bookingFeePaise);
+    const refundAmount = subtotalPaise > 0 ? Math.min(subtotalPaise, maxAfterBookingFee) : maxAfterBookingFee;
+    const nonRefundableTaxPaise = Math.max(0, order.amount - refundAmount - bookingFeePaise);
 
     // Call Razorpay refund API
     const refund = await razorpayRequest(`/payments/${order.razorpay_payment_id}/refund`, 'POST', {
@@ -676,13 +678,11 @@ export const createRefund = async (bookingId, reason = 'requested_by_customer') 
             reason,
             booking_id: bookingId,
             non_refundable_tax_inr: String(nonRefundableTaxPaise / 100),
+            non_refundable_booking_fee_inr: String(nonRefundableBookingFeeInr),
         },
         speed: 'normal',
     });
 
-    // Update order status, keeping the refund breakdown alongside the
-    // existing payment details for consistent display anywhere this order
-    // is read (admin payments list, receipts, etc).
     await supabase
         .from('orders')
         .update({
@@ -691,6 +691,7 @@ export const createRefund = async (bookingId, reason = 'requested_by_customer') 
                 ...order.details,
                 refund_amount_inr: refundAmount / 100,
                 non_refundable_tax_inr: nonRefundableTaxPaise / 100,
+                non_refundable_booking_fee_inr: nonRefundableBookingFeeInr,
             },
         })
         .eq('id', order.id);
@@ -701,7 +702,11 @@ export const createRefund = async (bookingId, reason = 'requested_by_customer') 
         .update({ status: 'cancelled' })
         .eq('id', bookingId);
 
-    return { ...refund, non_refundable_tax_inr: nonRefundableTaxPaise / 100 };
+    return {
+        ...refund,
+        non_refundable_tax_inr: nonRefundableTaxPaise / 100,
+        non_refundable_booking_fee_inr: nonRefundableBookingFeeInr,
+    };
 };
 
 // ─── PAY-005: Reconcile local `orders` against Razorpay's actual payments ────

@@ -317,5 +317,26 @@ export const getUserAppointments = async (userId, filters = {}) => {
         });
     }
 
+    // Attach order breakdown details (non-refundable booking fee / tax) when available
+    const orderIds = [...new Set(data.map((b) => b.razorpay_order_id).filter(Boolean))];
+    if (orderIds.length > 0) {
+        const { data: ordersData } = await supabase
+            .from('orders')
+            .select('razorpay_order_id, details')
+            .in('razorpay_order_id', orderIds);
+
+        const orderDetailsByOrderId = Object.fromEntries(
+            (ordersData || []).map((o) => [o.razorpay_order_id, o.details || {}])
+        );
+
+        data.forEach((b) => {
+            const details = orderDetailsByOrderId[b.razorpay_order_id];
+            if (details) {
+                b.booking_fee_inr = Number(details.booking_fee_inr ?? 0);
+                b.tax_inr = Number(details.tax_inr ?? 0);
+            }
+        });
+    }
+
     return { data, pagination: { page, limit, total: count, totalPages: Math.ceil(count / limit) } };
 };
