@@ -16,10 +16,221 @@ export const BOOKING_FEE_INR = 99;
 
 // ─── Static Events Catalog ───────────────────────────────────────────────────
 export const STATIC_EVENTS = {
+    'the-gut-feeling': {
+        id: 'the-gut-feeling',
+        title: 'The Gut Feeling',
+        subtitle: 'A curated gut wellness workshop with Johann Arora and Janvi Chitalia',
+        badge: 'Curated Gut Wellness Workshop',
+        guide: {
+            name: 'Johann Arora & Janvi Chitalia',
+            craft: 'Craniosacral & Yoga Therapy · Integrative Gut Microbiome Nutrition',
+            photo: '/images/events/johann-arora.jpg',
+        },
+        guides: [
+            {
+                name: 'Johann Arora',
+                craft: 'Craniosacral Therapist & Celebrity Yoga Therapist',
+                photo: '/images/events/johann-arora.jpg',
+            },
+            {
+                name: 'Janvi Chitalia',
+                craft: 'Integrative Gut Microbiome Coach & Functional Medicine Nutritionist',
+                photo: '/images/events/janvi-chitalia.png',
+            },
+        ],
+        description: `Ever noticed that stress shows up in your stomach first? Your gut and your nervous system are in constant conversation, and when one is unsettled, the other feels it. Learning to listen to both can change how you eat, breathe and feel.\n\nJoin Johann Arora, a craniosacral therapist and celebrity yoga therapist, and Janvi Chitalia, an integrative gut microbiome coach and functional medicine nutritionist, for a slow, hands-on morning exploring gut health through the body and the plate. You'll leave with simple practices to calm your system and a clearer, kinder way of eating for your gut. Then we'll sit down together for a Sattvic lunch.`,
+        schedule: {
+            date: 'Sunday, 17th January 2027',
+            isoDate: '2027-01-17',
+            time: '11:00 AM – 12:30 PM, followed by a Sattvic lunch',
+            duration: '90 minutes + Sattvic lunch',
+            venue: 'Aum Wellness, Worli, Mumbai',
+            status: 'Limited Seats Available',
+        },
+        pricing: {
+            basePriceInr: 2500,
+            currency: 'INR',
+        },
+        expectSections: [
+            {
+                title: 'With Johann: the body',
+                items: [
+                    "How the gut and brain are connected, including the vagus nerve, the gut's own nervous system and the stress response",
+                    'A gentle contraction and softening practice to release held tension',
+                    'Diaphragm awareness, and how the way we breathe connects to the emotions we hold',
+                    'Somatic pendulation, a simple way to work with discomfort without forcing it',
+                    'A rest and digest meditation to close',
+                ],
+            },
+            {
+                title: 'With Janvi: the plate',
+                items: [
+                    'Your gut microbiome, simply explained',
+                    'Everyday foods that feed and calm your gut',
+                    'How what you eat shapes sleep, mood and stress',
+                    'Building a better relationship with food, without rigid diet plans',
+                    'Habits that last, and how to handle lapses',
+                ],
+            },
+            {
+                title: 'Followed by',
+                items: [
+                    'A Sattvic lunch: light, seasonal and gut-friendly',
+                ],
+            },
+        ],
+        whatToExpect: [
+            "How the gut and brain are connected, including the vagus nerve, the gut's own nervous system and the stress response",
+            'A gentle contraction and softening practice to release held tension',
+            'Diaphragm awareness, and how the way we breathe connects to the emotions we hold',
+            'Somatic pendulation, a simple way to work with discomfort without forcing it',
+            'A rest and digest meditation to close',
+            'Your gut microbiome, simply explained',
+            'Everyday foods that feed and calm your gut',
+            'How what you eat shapes sleep, mood and stress',
+            'Building a better relationship with food, without rigid diet plans',
+            'Habits that last, and how to handle lapses',
+            'A Sattvic lunch: light, seasonal and gut-friendly',
+        ],
+        goodToKnow: [
+            'No prior experience needed.',
+            'Wear comfortable clothing; you may be lying down or sitting on a mat.',
+            'Please let us know about any dietary requirements when you book.',
+        ],
+        image: '/images/events/johann-arora.jpg',
+    },
+    'read-the-cards-trust-yourself': {
+        id: 'read-the-cards-trust-yourself',
+        title: 'Read the Cards. Trust Yourself.',
+        subtitle: 'A live tarot taster with Vandana Melwani',
+        badge: '60-Minute Live Tarot Taster',
+        guide: {
+            name: 'Vandana Melwani',
+            craft: 'Tarot Reader on Kuśala',
+            slug: 'vandana-melwani',
+            photo: '/images/events/vandana-melwani.jpg',
+        },
+        description: `Tarot isn't about predicting the future. It's a way to pause, reflect and hear what you already know. With the right guidance, anyone can learn to read the cards.\n\nJoin Vandana Melwani, a tarot reader on Kuśala, for a live 60-minute taster session. You'll experience how she teaches before committing to a full course, and leave with a feel for how the cards can become a tool for clarity and self-reflection.`,
+        schedule: {
+            date: 'Wednesday, 27th January 2027',
+            isoDate: '2027-01-27',
+            time: '7:00 PM – 8:00 PM',
+            duration: '60 minutes',
+            venue: 'Online',
+            status: 'Limited Seats Available',
+        },
+        pricing: {
+            basePriceInr: 499,
+            currency: 'INR',
+        },
+        expectSections: [
+            {
+                title: 'During the live session',
+                items: [
+                    'A short introduction to tarot and how a reading works',
+                    'A first look at the Major Arcana, the cards at the heart of the deck',
+                    'A live demonstration of a simple 3-card spread',
+                    'Time for your questions',
+                    "An overview of the full learning path, so you can decide if it's right for you",
+                ],
+            },
+            {
+                title: 'The full path (optional, after the taster)',
+                items: [
+                    'Month 1: Major Arcana & 3-card spreads, a standalone 4-week module, ₹2,499',
+                    'Months 2–4: optional, ₹2,499 per month',
+                    'Full 4-month track: ₹8,999',
+                ],
+            },
+        ],
+        whatToExpect: [
+            'A short introduction to tarot and how a reading works',
+            'A first look at the Major Arcana, the cards at the heart of the deck',
+            'A live demonstration of a simple 3-card spread',
+            'Time for your questions',
+            "An overview of the full learning path, so you can decide if it's right for you",
+        ],
+        goodToKnow: [
+            'No prior experience needed.',
+            'Joining link shared after booking.',
+        ],
+        image: '/images/events/vandana-melwani.jpg',
+    },
+    'the-art-of-unwinding': {
+        id: 'the-art-of-unwinding',
+        title: 'The Art of Unwinding',
+        subtitle: 'The Human Reset and Resonance Experience by Kuśala, with Dr Drashti Shah and Sonique Soul',
+        badge: '2-Hour Reset & Sound Bath',
+        guide: {
+            name: 'Dr Drashti Shah & Sonique Soul',
+            craft: 'Fascia Health & Physiotherapy · Sound Healing Resonance',
+            photo: '/images/events/dr-drashti-shah.jpg',
+        },
+        guides: [
+            {
+                name: 'Dr Drashti Shah',
+                craft: 'Fascia Health Specialist & Physiotherapist',
+                photo: '/images/events/dr-drashti-shah.jpg',
+            },
+            {
+                name: 'Sonique Soul',
+                craft: 'Sound Healers & Gong Resonance Collective',
+                photo: '/images/events/sonique-soul.jpg',
+            },
+        ],
+        description: `Hours at a desk, long commutes, carrying stress in your shoulders and hips: our bodies hold on to more than we realise. Much of that tension settles deep in the pelvis and the fascia around it, quietly shaping how we stand, sit, breathe and feel.\n\nJoin Dr Drashti Shah, a fascia health specialist and physiotherapist, and the sound healers of Sonique Soul for a two-hour reset that works on two levels. First, you'll release physical tension through guided pelvic tilt work. Then you'll let your nervous system settle with a deep sound bath. You'll leave with a few simple movements to keep using at home, and the feeling of having finally switched off.`,
+        schedule: {
+            date: 'Saturday, 30th January 2027',
+            isoDate: '2027-01-30',
+            time: '11:00 AM – 1:00 PM or 2:00 PM – 4:00 PM (Choose one session)',
+            sessionOptions: ['11:00 AM – 1:00 PM', '2:00 PM – 4:00 PM'],
+            duration: '2 hours',
+            venue: 'The Quorum, Lower Parel, Mumbai',
+            status: 'Limited Seats Available',
+        },
+        pricing: {
+            basePriceInr: 2500,
+            currency: 'INR',
+        },
+        expectSections: [
+            {
+                title: 'With Dr Drashti: the body',
+                items: [
+                    'Why tension collects in the pelvis, hips and lower back, and how fascia plays a part',
+                    'Guided pelvic tilt work to gently realign and release',
+                    'Simple posture and movement cues you can use every day',
+                    'Time for your questions',
+                ],
+            },
+            {
+                title: 'With Sonique Soul: the resonance',
+                items: [
+                    'A deep sound bath with gongs and other healing instruments',
+                    'Guided rest to let the body absorb the work and the mind quieten',
+                ],
+            },
+        ],
+        whatToExpect: [
+            'Why tension collects in the pelvis, hips and lower back, and how fascia plays a part',
+            'Guided pelvic tilt work to gently realign and release',
+            'Simple posture and movement cues you can use every day',
+            'Time for your questions',
+            'A deep sound bath with gongs and other healing instruments',
+            'Guided rest to let the body absorb the work and the mind quieten',
+        ],
+        goodToKnow: [
+            'No prior experience needed.',
+            'Choose one of two sessions; both include the pelvic tilt work and the sound bath.',
+            'Wear comfortable clothing you can move and lie down in.',
+            'Mats provided.',
+        ],
+        image: '/images/events/sonique-soul.jpg',
+    },
     'breathe-release-return': {
         id: 'breathe-release-return',
         title: 'Breathe. Release. Return.',
         subtitle: 'A guided breathwork workshop with Neelam Chheda',
+        badge: '2-Hour Breathwork Workshop',
         guide: {
             name: 'Neelam Chheda',
             craft: 'Breathwork & Elemental Healing',
@@ -217,6 +428,8 @@ export const createEventBookingOrder = async ({
     customerEmail,
     customerPhone,
     ticketQuantity = 1,
+    dietaryRequirements = '',
+    sessionSlot = '',
     userId = null,
 }) => {
     const event = getStaticEvent(eventId);
@@ -242,6 +455,13 @@ export const createEventBookingOrder = async ({
 
     const pricing = calculateEventPrice(event.pricing.basePriceInr, EVENT_GST_PERCENTAGE, qty);
 
+    const cleanedDietary = typeof dietaryRequirements === 'string' ? dietaryRequirements.trim() : '';
+    const allowedSessions = Array.isArray(event.schedule?.sessionOptions) ? event.schedule.sessionOptions : [];
+    let cleanedSessionSlot = typeof sessionSlot === 'string' ? sessionSlot.trim() : '';
+    if (allowedSessions.length > 0 && !allowedSessions.includes(cleanedSessionSlot)) {
+        cleanedSessionSlot = allowedSessions[0];
+    }
+
     // Create order with Razorpay
     const receipt = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const razorpayOrder = await razorpayRequest('/orders', 'POST', {
@@ -260,6 +480,8 @@ export const createEventBookingOrder = async ({
             booking_fee_inr: String(pricing.bookingFeeInr),
             gst_amount: String(pricing.gstAmount),
             total_amount: String(pricing.totalAmount),
+            ...(cleanedSessionSlot ? { session_slot: cleanedSessionSlot } : {}),
+            ...(cleanedDietary ? { dietary_requirements: cleanedDietary.slice(0, 250) } : {}),
         },
     });
 
@@ -323,6 +545,8 @@ export const createEventBookingOrder = async ({
                     total_amount: pricing.totalAmount,
                     event_id: event.id,
                     event_name: event.title,
+                    ...(cleanedSessionSlot ? { session_slot: cleanedSessionSlot } : {}),
+                    ...(cleanedDietary ? { dietary_requirements: cleanedDietary } : {}),
                 },
                 status: 'created',
             }])
@@ -474,12 +698,35 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
         }
     }
 
+    // Fetch session_slot from orders fallback or Razorpay order notes when applicable
+    let sessionSlot = null;
+    try {
+        const evtCheck = getStaticEvent(booking?.event_id);
+        const { data: ordMeta } = await supabase
+            .from('orders')
+            .select('details')
+            .eq('razorpay_order_id', razorpay_order_id)
+            .maybeSingle();
+        sessionSlot = ordMeta?.details?.session_slot || null;
+        if (!sessionSlot && evtCheck?.schedule?.sessionOptions?.length) {
+            const rzpOrder = await razorpayRequest(`/orders/${razorpay_order_id}`, 'GET');
+            sessionSlot = rzpOrder?.notes?.session_slot || null;
+        }
+        if (sessionSlot && booking) booking.session_slot = sessionSlot;
+    } catch (_) {
+        // non-blocking
+    }
+
     // 3. Send email confirmation to customer
     try {
         const evt = getStaticEvent(booking.event_id) || STATIC_EVENTS['breathe-release-return'];
         const ticketQty = Number(booking.ticket_quantity) || 1;
         const ticketUnit = Number(booking.ticket_price) || Math.round(Number(booking.base_amount) / ticketQty);
         const bookingFeeInr = Number(booking.booking_fee_inr ?? 0);
+        const goodToKnowItems = Array.isArray(evt.goodToKnow) && evt.goodToKnow.length > 0
+            ? evt.goodToKnow
+            : ['Wear comfortable clothing.', 'Please arrive 10–15 minutes early to settle in.'];
+        const timeDisplay = sessionSlot || evt.schedule.time;
 
         await sendEmail({
             to: booking.customer_email,
@@ -494,14 +741,14 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
                     <div style="background-color: #ffffff; padding: 28px; border-radius: 20px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
                         <h2 style="font-size: 20px; color: #0f172a; margin-top: 0; font-weight: 600;">Dear ${booking.customer_name},</h2>
                         <p style="font-size: 15px; line-height: 1.6; color: #334155;">
-                            Your place is confirmed for <strong>${booking.event_name}</strong>. We look forward to welcoming you to this transformative breathwork experience.
+                            Your place is confirmed for <strong>${booking.event_name}</strong>. We look forward to welcoming you to this curated wellness experience.
                         </p>
 
                         <div style="background-color: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 14px; padding: 18px; margin: 20px 0;">
                             <h3 style="margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #0f766e;">Event Details</h3>
                             <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Event:</strong> ${booking.event_name}</p>
                             <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Date:</strong> ${evt.schedule.date}</p>
-                            <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Time:</strong> ${evt.schedule.time} (${evt.schedule.duration})</p>
+                            <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Time:</strong> ${timeDisplay} (${evt.schedule.duration})</p>
                             <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Venue / Location:</strong> ${evt.schedule.venue}</p>
                             <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Guide:</strong> ${evt.guide.name} (${evt.guide.craft})</p>
                         </div>
@@ -547,9 +794,7 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
                         <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 13px; color: #64748b; line-height: 1.5;">
                             <p style="margin: 0 0 6px 0;"><strong>Things to remember:</strong></p>
                             <ul style="margin: 0; padding-left: 20px;">
-                                <li>Wear loose, comfortable clothing.</li>
-                                <li>Bring a personal water bottle (eye covers are provided).</li>
-                                <li>Please arrive 10–15 minutes early to settle in.</li>
+                                ${goodToKnowItems.map((item) => `<li>${item}</li>`).join('')}
                             </ul>
                         </div>
                     </div>
@@ -644,6 +889,7 @@ export const getEventBookings = async ({ userId = null, email = null, isAdmin = 
                 gst_percentage: Number(o.details?.gst_percentage) || 5,
                 gst_amount: Number(o.details?.gst_amount) || 0,
                 total_amount: Number(o.details?.total_amount) || (unitPrice * qty),
+                session_slot: o.details?.session_slot || undefined,
                 currency: o.currency || 'INR',
                 razorpay_order_id: o.razorpay_order_id,
                 razorpay_payment_id: o.razorpay_payment_id,
@@ -710,6 +956,7 @@ export const getEventBookingById = async (id) => {
         gst_percentage: Number(ord.details?.gst_percentage) || 5,
         gst_amount: Number(ord.details?.gst_amount) || 0,
         total_amount: Number(ord.details?.total_amount) || (unitPrice * qty),
+        session_slot: ord.details?.session_slot || undefined,
         currency: ord.currency || 'INR',
         razorpay_order_id: ord.razorpay_order_id,
         razorpay_payment_id: ord.razorpay_payment_id,

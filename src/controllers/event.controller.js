@@ -46,7 +46,7 @@ export const getEventDetail = async (req, res) => {
  */
 export const createOrder = async (req, res) => {
     try {
-        const { eventId, customerName, customerEmail, customerPhone, ticketQuantity } = req.body;
+        const { eventId, customerName, customerEmail, customerPhone, ticketQuantity, dietaryRequirements, sessionSlot } = req.body;
 
         if (!req.user || !req.user.id) {
             return res.status(401).json({ error: 'Authentication required. Please sign in to book an event.' });
@@ -80,6 +80,8 @@ export const createOrder = async (req, res) => {
             customerEmail: email,
             customerPhone: phone,
             ticketQuantity: parsedQuantity,
+            dietaryRequirements: typeof dietaryRequirements === 'string' ? dietaryRequirements.trim() : '',
+            sessionSlot: typeof sessionSlot === 'string' ? sessionSlot.trim() : '',
             userId,
         });
 
