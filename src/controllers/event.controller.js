@@ -7,6 +7,7 @@ import {
     getEventBookingById,
     hasUserBookedEvent,
 } from '../models/event.model.js';
+import { resolveOrCreateGuestUser } from '../models/guest.model.js';
 
 /**
  * GET /events or /api/events
@@ -42,15 +43,11 @@ export const getEventDetail = async (req, res) => {
 
 /**
  * POST /events/bookings/create-order or /api/events/bookings/create-order
- * Create Razorpay order for an event booking (Strictly Authenticated)
+ * Create Razorpay order for an event booking (Authenticated users or Guests with email)
  */
 export const createOrder = async (req, res) => {
     try {
         const { eventId, customerName, customerEmail, customerPhone, ticketQuantity, dietaryRequirements, sessionSlot } = req.body;
-
-        if (!req.user || !req.user.id) {
-            return res.status(401).json({ error: 'Authentication required. Please sign in to book an event.' });
-        }
 
         if (!eventId) {
             return res.status(400).json({ error: 'eventId is required' });
@@ -62,16 +59,32 @@ export const createOrder = async (req, res) => {
             return res.status(400).json({ error: 'ticketQuantity must be an integer between 1 and 20.' });
         }
 
-        // Use logged-in user profile details if customer details are missing
-        const name = customerName || req.user.name || req.user.full_name || 'Member';
-        const email = customerEmail || req.user.email;
-        const phone = customerPhone || req.user.phone || '';
-        const userId = req.user.id;
+        const isGuest = !req.user;
+        let userId;
+        let email;
+        let name;
+        let phone;
 
-        if (!email) {
-            return res.status(400).json({
-                error: 'customerEmail is required to book an event.',
+        if (req.user) {
+            email = customerEmail || req.user.email;
+            if (!email) {
+                return res.status(400).json({
+                    error: 'customerEmail is required to book an event.',
+                });
+            }
+            userId = req.user.id;
+            name = customerName || req.user.name || req.user.full_name || 'Member';
+            phone = customerPhone || req.user.phone || '';
+        } else {
+            const resolved = await resolveOrCreateGuestUser({
+                email: customerEmail,
+                name: customerName,
+                phone: customerPhone,
             });
+            userId = resolved.userId;
+            email = resolved.email;
+            name = String(customerName || '').trim() || email.split('@')[0] || 'Guest';
+            phone = String(customerPhone || '').trim();
         }
 
         const result = await createEventBookingOrder({
@@ -82,6 +95,7 @@ export const createOrder = async (req, res) => {
             ticketQuantity: parsedQuantity,
             dietaryRequirements: typeof dietaryRequirements === 'string' ? dietaryRequirements.trim() : '',
             sessionSlot: typeof sessionSlot === 'string' ? sessionSlot.trim() : '',
+            isGuest,
             userId,
         });
 

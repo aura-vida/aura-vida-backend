@@ -424,12 +424,13 @@ export const hasUserBookedEvent = async ({ eventId, userId = null, email = null 
  */
 export const createEventBookingOrder = async ({
     eventId,
-    customerName,
+    customerName = '',
     customerEmail,
-    customerPhone,
+    customerPhone = '',
     ticketQuantity = 1,
     dietaryRequirements = '',
     sessionSlot = '',
+    isGuest = false,
     userId = null,
 }) => {
     const event = getStaticEvent(eventId);
@@ -444,9 +445,12 @@ export const createEventBookingOrder = async ({
         }
     }
 
-    if (!customerName || !customerEmail || !customerPhone) {
-        throw Object.assign(new Error('customerName, customerEmail, and customerPhone are required.'), { statusCode: 400 });
+    const normalizedEmail = String(customerEmail || '').trim().toLowerCase();
+    if (!normalizedEmail) {
+        throw Object.assign(new Error('customerEmail is required.'), { statusCode: 400 });
     }
+    const cleanName = String(customerName || '').trim() || normalizedEmail.split('@')[0] || 'Guest';
+    const cleanPhone = String(customerPhone || '').trim();
 
     const qty = Math.max(1, parseInt(ticketQuantity, 10) || 1);
     if (!Number.isInteger(qty) || qty < 1 || qty > 20) {
@@ -471,9 +475,10 @@ export const createEventBookingOrder = async ({
         notes: {
             event_id: event.id,
             event_name: event.title,
-            customer_name: customerName,
-            customer_email: customerEmail,
-            customer_phone: customerPhone,
+            customer_name: cleanName,
+            customer_email: normalizedEmail,
+            customer_phone: cleanPhone,
+            is_guest: isGuest ? 'true' : 'false',
             ticket_quantity: String(pricing.ticketQuantity),
             ticket_price: String(pricing.unitPrice),
             base_amount: String(pricing.baseAmount),
@@ -489,9 +494,9 @@ export const createEventBookingOrder = async ({
         event_id: event.id,
         event_name: event.title,
         user_id: userId,
-        customer_name: customerName,
-        customer_email: customerEmail.trim().toLowerCase(),
-        customer_phone: customerPhone.trim(),
+        customer_name: cleanName,
+        customer_email: normalizedEmail,
+        customer_phone: cleanPhone,
         ticket_quantity: pricing.ticketQuantity,
         ticket_price: pricing.unitPrice,
         base_amount: pricing.baseAmount,
@@ -531,11 +536,12 @@ export const createEventBookingOrder = async ({
                 item_id: event.id,
                 item_name: event.title,
                 item_type: 'event',
-                customer_name: customerName,
-                customer_email: customerEmail,
-                customer_phone: customerPhone,
+                customer_name: cleanName,
+                customer_email: normalizedEmail,
+                customer_phone: cleanPhone,
                 details: {
                     user_id: userId,
+                    is_guest: Boolean(isGuest),
                     ticket_quantity: pricing.ticketQuantity,
                     ticket_price: pricing.unitPrice,
                     base_amount: pricing.baseAmount,
@@ -698,8 +704,9 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
         }
     }
 
-    // Fetch session_slot from orders fallback or Razorpay order notes when applicable
+    // Fetch session_slot & is_guest from orders fallback or Razorpay order notes when applicable
     let sessionSlot = null;
+    let isGuestBooking = false;
     try {
         const evtCheck = getStaticEvent(booking?.event_id);
         const { data: ordMeta } = await supabase
@@ -708,9 +715,11 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
             .eq('razorpay_order_id', razorpay_order_id)
             .maybeSingle();
         sessionSlot = ordMeta?.details?.session_slot || null;
+        isGuestBooking = Boolean(ordMeta?.details?.is_guest);
         if (!sessionSlot && evtCheck?.schedule?.sessionOptions?.length) {
             const rzpOrder = await razorpayRequest(`/orders/${razorpay_order_id}`, 'GET');
             sessionSlot = rzpOrder?.notes?.session_slot || null;
+            if (rzpOrder?.notes?.is_guest === 'true') isGuestBooking = true;
         }
         if (sessionSlot && booking) booking.session_slot = sessionSlot;
     } catch (_) {
@@ -727,6 +736,14 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
             ? evt.goodToKnow
             : ['Wear comfortable clothing.', 'Please arrive 10–15 minutes early to settle in.'];
         const timeDisplay = sessionSlot || evt.schedule.time;
+        const frontendBase = (process.env.FRONTEND_URL || process.env.SITE_URL || 'https://www.kusala.in').replace(/\/+$/, '');
+        const guestLoginUrl = `${frontendBase}/guest-login?email=${encodeURIComponent(booking.customer_email)}`;
+        const guestSection = isGuestBooking
+            ? `<div style="margin-top: 20px; padding: 16px; border-radius: 14px; background-color: #f0fdfa; border: 1px solid #ccfbf1; text-align: center;">
+                   <p style="margin: 0 0 12px 0; font-size: 13px; color: #334155;">Booked as a guest? Access your workshop ticket without a password using Guest Login, or create a permanent account anytime with this email.</p>
+                   <a href="${guestLoginUrl}" style="display: inline-block; background: #ffffff; color: #0f766e; border: 1px solid #0f766e; padding: 10px 20px; border-radius: 9999px; font-weight: 600; font-size: 13px; text-decoration: none;">View Booking via Guest Login</a>
+               </div>`
+            : '';
 
         await sendEmail({
             to: booking.customer_email,
@@ -797,6 +814,7 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
                                 ${goodToKnowItems.map((item) => `<li>${item}</li>`).join('')}
                             </ul>
                         </div>
+                        ${guestSection}
                     </div>
 
                     <div style="text-align: center; margin-top: 24px; font-size: 12px; color: #94a3b8;">

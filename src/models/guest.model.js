@@ -610,6 +610,29 @@ export const convertGuestToRegisteredUser = async ({ userId, email, password, na
         } catch (_) {}
     }
 
+    // Also link any guest event bookings matching this email to targetUser.id
+    try {
+        const { data: guestEvents } = await supabase
+            .from('event_bookings')
+            .select('id, user_id, customer_name')
+            .ilike('customer_email', normalizedEmail);
+
+        if (guestEvents && guestEvents.length > 0) {
+            for (const eb of guestEvents) {
+                const eventPatch = {};
+                if (eb.user_id !== targetUser.id) eventPatch.user_id = targetUser.id;
+                if (trimmedName && (!eb.customer_name || eb.customer_name === 'Guest')) {
+                    eventPatch.customer_name = trimmedName;
+                }
+                if (Object.keys(eventPatch).length > 0) {
+                    await supabase.from('event_bookings').update(eventPatch).eq('id', eb.id);
+                }
+            }
+        }
+    } catch (_) {
+        // Safe if event_bookings table isn't created yet
+    }
+
     // Sign the newly converted user in so the frontend receives a real session immediately
     const { data: loginData, error: loginErr } = await supabaseAuth.auth.signInWithPassword({
         email: normalizedEmail,

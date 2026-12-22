@@ -7,6 +7,7 @@ import {
     convertGuestToRegisteredUser,
     normalizeEmail,
 } from '../models/guest.model.js';
+import { getEventBookings } from '../models/event.model.js';
 
 const resolveSiteUrl = (req) => {
     try {
@@ -65,6 +66,13 @@ export const verifyGuestAccess = async (req, res) => {
         });
 
         const { bookings } = await findBookingsForEmail(verified.email, verified.userId);
+        let confirmedEventCount = 0;
+        try {
+            const evtBookings = await getEventBookings({ userId: verified.userId, email: verified.email });
+            confirmedEventCount = (evtBookings || []).filter(
+                (b) => b.booking_status === 'CONFIRMED' || b.payment_status === 'SUCCESS'
+            ).length;
+        } catch (_) {}
         const authUser = await findAuthUserByEmail(verified.email);
 
         res.status(200).json({
@@ -72,7 +80,7 @@ export const verifyGuestAccess = async (req, res) => {
             guestToken,
             email: verified.email,
             isGuestAccount: authUser ? authUser.app_metadata?.is_guest === true : true,
-            bookingsCount: bookings.length,
+            bookingsCount: bookings.length + confirmedEventCount,
         });
     } catch (err) {
         console.error('verifyGuestAccess error:', err);
@@ -120,13 +128,23 @@ export const completeGuestSignup = async (req, res) => {
 export const getGuestBookings = async (req, res) => {
     try {
         const email = normalizeEmail(req.guest?.email);
-        const { bookings } = await findBookingsForEmail(email, req.guest?.userId);
+        const { bookings, userId } = await findBookingsForEmail(email, req.guest?.userId);
+        let eventBookings = [];
+        try {
+            const rawEvents = await getEventBookings({ userId, email });
+            eventBookings = (rawEvents || []).filter(
+                (b) => b.booking_status === 'CONFIRMED' || b.payment_status === 'SUCCESS'
+            );
+        } catch (evtErr) {
+            console.warn('getGuestBookings event fetch fallback:', evtErr.message);
+        }
         const authUser = await findAuthUserByEmail(email);
 
         res.status(200).json({
             email,
             isGuestAccount: authUser ? authUser.app_metadata?.is_guest === true : true,
             bookings,
+            eventBookings,
         });
     } catch (err) {
         console.error('getGuestBookings error:', err);
