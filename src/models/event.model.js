@@ -155,6 +155,7 @@ export const STATIC_EVENTS = {
             'Joining link shared after booking.',
         ],
         image: '/images/events/vandana-melwani.jpg',
+        video: '/videos/events/tarot-taster-vandana-web.mp4',
     },
     'the-art-of-unwinding': {
         id: 'the-art-of-unwinding',
@@ -182,8 +183,7 @@ export const STATIC_EVENTS = {
         schedule: {
             date: 'Saturday, 30th January 2027',
             isoDate: '2027-01-30',
-            time: '11:00 AM – 1:00 PM or 2:00 PM – 4:00 PM (Choose one session)',
-            sessionOptions: ['11:00 AM – 1:00 PM', '2:00 PM – 4:00 PM'],
+            time: '11:00 AM – 1:00 PM',
             duration: '2 hours',
             venue: 'The Quorum, Lower Parel, Mumbai',
             status: 'Limited Seats Available',
@@ -220,11 +220,10 @@ export const STATIC_EVENTS = {
         ],
         goodToKnow: [
             'No prior experience needed.',
-            'Choose one of two sessions; both include the pelvic tilt work and the sound bath.',
             'Wear comfortable clothing you can move and lie down in.',
             'Mats provided.',
         ],
-        image: '/images/events/sonique-soul.jpg',
+        image: '/images/events/dr-drashti-shah.jpg',
     },
     'breathe-release-return': {
         id: 'breathe-release-return',
