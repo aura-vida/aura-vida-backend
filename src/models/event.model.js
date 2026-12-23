@@ -14,8 +14,8 @@ export const ORIGINAL_EVENT_GST_PERCENTAGE = process.env.EVENT_GST_PERCENTAGE
 export const EVENT_GST_PERCENTAGE = ENABLE_GST ? ORIGINAL_EVENT_GST_PERCENTAGE : 0;
 export const BOOKING_FEE_INR = 99;
 
-// ─── Static Events Catalog ───────────────────────────────────────────────────
-export const STATIC_EVENTS = {
+// ─── Initial Seed Catalog (used ONLY if public.events migration hasn't run yet) ──
+const LEGACY_SEED_EVENTS = {
     'the-gut-feeling': {
         id: 'the-gut-feeling',
         title: 'The Gut Feeling',
@@ -296,25 +296,317 @@ export const calculateEventPrice = (basePriceInr, gstPercent = EVENT_GST_PERCENT
 };
 
 /**
- * Returns all static events with calculated pricing breakdown.
+ * Detects missing-table errors so the app gracefully falls back to the initial
+ * seed data only while a fresh database has not yet run `create_events_table.sql`.
  */
-export const listStaticEvents = () => {
-    return Object.values(STATIC_EVENTS).map((event) => ({
-        ...event,
-        pricingBreakdown: calculateEventPrice(event.pricing.basePriceInr, EVENT_GST_PERCENTAGE),
-    }));
+const isMissingEventsTableError = (err) => {
+    const msg = String(err?.message || '').toLowerCase();
+    return ['PGRST205', '42P01'].includes(err?.code) ||
+        msg.includes('could not find the table') ||
+        msg.includes('does not exist');
+};
+
+const generateEventSlug = (title) =>
+    String(title || '')
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+
+const buildScheduleFromRow = (row) => {
+    if (!row) return null;
+    const sessionOptions = Array.isArray(row.session_options) && row.session_options.length > 0
+        ? row.session_options
+        : undefined;
+    return {
+        date: row.schedule_date || '',
+        isoDate: row.iso_date ? String(row.iso_date).slice(0, 10) : '',
+        time: row.schedule_time || '',
+        ...(sessionOptions ? { sessionOptions } : {}),
+        duration: row.duration || '',
+        venue: row.venue || '',
+        status: row.status_label || 'Limited Seats Available',
+    };
+};
+
+const mapDbRowToEvent = (row) => {
+    if (!row) return null;
+    const basePriceInr = Number(row.base_price_inr ?? row.pricing?.basePriceInr ?? 0);
+    const currency = row.currency || row.pricing?.currency || 'INR';
+    const sessionOptions = Array.isArray(row.session_options) && row.session_options.length > 0
+        ? row.session_options
+        : (Array.isArray(row.schedule?.sessionOptions) && row.schedule.sessionOptions.length > 0
+            ? row.schedule.sessionOptions
+            : undefined);
+
+    const expectSections = Array.isArray(row.expect_sections) && row.expect_sections.length > 0
+        ? row.expect_sections
+        : (Array.isArray(row.expectSections) && row.expectSections.length > 0 ? row.expectSections : undefined);
+
+    const guides = Array.isArray(row.guides) && row.guides.length > 0 ? row.guides : undefined;
+
+    return {
+        id: row.id,
+        title: row.title,
+        subtitle: row.subtitle || '',
+        ...(row.badge ? { badge: row.badge } : {}),
+        guide: row.guide || {},
+        ...(guides ? { guides } : {}),
+        description: row.description || '',
+        schedule: {
+            date: row.schedule_date ?? row.schedule?.date ?? '',
+            isoDate: row.iso_date ? String(row.iso_date).slice(0, 10) : (row.schedule?.isoDate ?? ''),
+            time: row.schedule_time ?? row.schedule?.time ?? '',
+            ...(sessionOptions ? { sessionOptions } : {}),
+            duration: row.duration ?? row.schedule?.duration ?? '',
+            venue: row.venue ?? row.schedule?.venue ?? '',
+            status: row.status_label ?? row.schedule?.status ?? 'Limited Seats Available',
+        },
+        pricing: {
+            basePriceInr,
+            currency,
+        },
+        ...(expectSections ? { expectSections } : {}),
+        whatToExpect: Array.isArray(row.what_to_expect)
+            ? row.what_to_expect
+            : (Array.isArray(row.whatToExpect) ? row.whatToExpect : []),
+        goodToKnow: Array.isArray(row.good_to_know)
+            ? row.good_to_know
+            : (Array.isArray(row.goodToKnow) ? row.goodToKnow : []),
+        image: row.image || '',
+        ...(row.video ? { video: row.video } : {}),
+        sortOrder: Number(row.sort_order ?? 0),
+        isActive: row.is_active !== false,
+        pricingBreakdown: calculateEventPrice(basePriceInr, EVENT_GST_PERCENTAGE),
+    };
+};
+
+const mapPayloadToDbRow = (payload = {}, { isCreate = false } = {}) => {
+    const row = {};
+    if (isCreate) {
+        const slug = String(payload.id || payload.slug || generateEventSlug(payload.title || '')).trim();
+        if (!slug) {
+            throw Object.assign(new Error('id or title is required to generate an event slug.'), { statusCode: 400 });
+        }
+        row.id = slug;
+    }
+
+    if (payload.title !== undefined) row.title = String(payload.title).trim();
+    if (payload.subtitle !== undefined) row.subtitle = String(payload.subtitle ?? '').trim();
+    if (payload.badge !== undefined) row.badge = payload.badge ? String(payload.badge).trim() : null;
+    if (payload.description !== undefined) row.description = String(payload.description ?? '');
+    if (payload.guide !== undefined) row.guide = payload.guide || {};
+    if (payload.guides !== undefined) row.guides = Array.isArray(payload.guides) ? payload.guides : [];
+
+    const sched = payload.schedule || {};
+    if (payload.schedule_date !== undefined || sched.date !== undefined) {
+        row.schedule_date = String(payload.schedule_date ?? sched.date ?? '').trim();
+    }
+    if (payload.iso_date !== undefined || sched.isoDate !== undefined) {
+        const iso = String(payload.iso_date ?? sched.isoDate ?? '').trim();
+        row.iso_date = iso || null;
+    }
+    if (payload.schedule_time !== undefined || sched.time !== undefined) {
+        row.schedule_time = String(payload.schedule_time ?? sched.time ?? '').trim();
+    }
+    if (payload.session_options !== undefined || sched.sessionOptions !== undefined) {
+        const opts = payload.session_options ?? sched.sessionOptions;
+        row.session_options = Array.isArray(opts) ? opts : [];
+    }
+    if (payload.duration !== undefined || sched.duration !== undefined) {
+        row.duration = String(payload.duration ?? sched.duration ?? '').trim();
+    }
+    if (payload.venue !== undefined || sched.venue !== undefined) {
+        row.venue = String(payload.venue ?? sched.venue ?? '').trim();
+    }
+    if (payload.status_label !== undefined || sched.status !== undefined) {
+        row.status_label = String(payload.status_label ?? sched.status ?? 'Limited Seats Available').trim();
+    }
+
+    const pricing = payload.pricing || {};
+    if (payload.base_price_inr !== undefined || pricing.basePriceInr !== undefined) {
+        const price = Number(payload.base_price_inr ?? pricing.basePriceInr);
+        if (Number.isNaN(price) || price < 0) {
+            throw Object.assign(new Error('basePriceInr must be a non-negative number.'), { statusCode: 400 });
+        }
+        row.base_price_inr = price;
+    }
+    if (payload.currency !== undefined || pricing.currency !== undefined) {
+        row.currency = String(payload.currency ?? pricing.currency ?? 'INR').trim().toUpperCase();
+    }
+
+    if (payload.expect_sections !== undefined || payload.expectSections !== undefined) {
+        const sections = payload.expect_sections ?? payload.expectSections;
+        row.expect_sections = Array.isArray(sections) ? sections : [];
+    }
+    if (payload.what_to_expect !== undefined || payload.whatToExpect !== undefined) {
+        const items = payload.what_to_expect ?? payload.whatToExpect;
+        row.what_to_expect = Array.isArray(items) ? items : [];
+    }
+    if (payload.good_to_know !== undefined || payload.goodToKnow !== undefined) {
+        const items = payload.good_to_know ?? payload.goodToKnow;
+        row.good_to_know = Array.isArray(items) ? items : [];
+    }
+
+    if (payload.image !== undefined) row.image = String(payload.image ?? '').trim();
+    if (payload.video !== undefined) row.video = payload.video ? String(payload.video).trim() : null;
+    if (payload.sort_order !== undefined || payload.sortOrder !== undefined) {
+        row.sort_order = Number(payload.sort_order ?? payload.sortOrder ?? 0) || 0;
+    }
+    if (payload.is_active !== undefined || payload.isActive !== undefined) {
+        row.is_active = Boolean(payload.is_active ?? payload.isActive);
+    }
+
+    return row;
 };
 
 /**
- * Returns a single static event by ID with its calculated pricing breakdown.
+ * Lists events from the database (`public.events`), ordered cleanly.
+ * Falls back to LEGACY_SEED_EVENTS only if the events table migration hasn't been applied yet.
  */
-export const getStaticEvent = (eventId) => {
-    const event = STATIC_EVENTS[eventId];
-    if (!event) return null;
-    return {
-        ...event,
-        pricingBreakdown: calculateEventPrice(event.pricing.basePriceInr, EVENT_GST_PERCENTAGE),
-    };
+export const listEvents = async ({ includeInactive = false } = {}) => {
+    try {
+        let query = supabase
+            .from('events')
+            .select('*')
+            .order('sort_order', { ascending: true })
+            .order('iso_date', { ascending: true })
+            .order('created_at', { ascending: false });
+
+        if (!includeInactive) {
+            query = query.eq('is_active', true);
+        }
+
+        const { data, error } = await query;
+        if (error) throw error;
+        return (data || []).map(mapDbRowToEvent);
+    } catch (err) {
+        if (!isMissingEventsTableError(err)) throw err;
+        console.warn('[EVENT MODEL] public.events table not found; serving legacy seed fallback:', err.message);
+        return Object.values(LEGACY_SEED_EVENTS).map(mapDbRowToEvent);
+    }
+};
+
+/**
+ * Fetches a single event by ID from the database (`public.events`).
+ */
+export const getEventById = async (eventId, { includeInactive = false } = {}) => {
+    if (!eventId) return null;
+    try {
+        let query = supabase
+            .from('events')
+            .select('*')
+            .eq('id', eventId);
+
+        if (!includeInactive) {
+            query = query.eq('is_active', true);
+        }
+
+        const { data, error } = await query.maybeSingle();
+        if (error) throw error;
+        return data ? mapDbRowToEvent(data) : null;
+    } catch (err) {
+        if (!isMissingEventsTableError(err)) throw err;
+        console.warn('[EVENT MODEL] public.events table not found; checking legacy seed fallback:', err.message);
+        const seed = LEGACY_SEED_EVENTS[eventId];
+        return seed ? mapDbRowToEvent(seed) : null;
+    }
+};
+
+/**
+ * Admin: creates a new event in `public.events`.
+ */
+export const createEventRecord = async (payload) => {
+    if (!payload?.title || !String(payload.title).trim()) {
+        throw Object.assign(new Error('Event title is required.'), { statusCode: 400 });
+    }
+    const row = mapPayloadToDbRow(payload, { isCreate: true });
+    const { data, error } = await supabase
+        .from('events')
+        .insert([row])
+        .select()
+        .single();
+    if (error) {
+        if (error.code === '23505') {
+            throw Object.assign(new Error(`An event with ID '${row.id}' already exists.`), { statusCode: 409 });
+        }
+        throw error;
+    }
+    return mapDbRowToEvent(data);
+};
+
+/**
+ * Admin: updates an existing event in `public.events`.
+ */
+export const updateEventRecord = async (eventId, payload) => {
+    const patch = mapPayloadToDbRow(payload, { isCreate: false });
+    if (Object.keys(patch).length === 0) {
+        throw Object.assign(new Error('No valid event fields provided for update.'), { statusCode: 400 });
+    }
+    patch.updated_at = new Date().toISOString();
+
+    const { data, error } = await supabase
+        .from('events')
+        .update(patch)
+        .eq('id', eventId)
+        .select()
+        .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+        throw Object.assign(new Error(`Event '${eventId}' not found.`), { statusCode: 404 });
+    }
+    return mapDbRowToEvent(data);
+};
+
+/**
+ * Admin: deletes (or soft-deactivates) an event in `public.events`.
+ */
+export const deleteEventRecord = async (eventId, { soft = false } = {}) => {
+    if (soft) {
+        return updateEventRecord(eventId, { is_active: false });
+    }
+    const { data, error } = await supabase
+        .from('events')
+        .delete()
+        .eq('id', eventId)
+        .select()
+        .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+        throw Object.assign(new Error(`Event '${eventId}' not found.`), { statusCode: 404 });
+    }
+    return { deleted: true, id: eventId };
+};
+
+const attachSchedulesToBookings = async (bookings) => {
+    if (!Array.isArray(bookings) || bookings.length === 0) return bookings;
+    const eventIds = [...new Set(bookings.map((b) => b.event_id).filter(Boolean))];
+    if (eventIds.length === 0) return bookings;
+
+    const scheduleById = new Map();
+    try {
+        const { data, error } = await supabase
+            .from('events')
+            .select('id, schedule_date, iso_date, schedule_time, session_options, duration, venue, status_label')
+            .in('id', eventIds);
+        if (error) throw error;
+        (data || []).forEach((row) => {
+            scheduleById.set(row.id, buildScheduleFromRow(row));
+        });
+    } catch (err) {
+        if (isMissingEventsTableError(err)) {
+            eventIds.forEach((id) => {
+                if (LEGACY_SEED_EVENTS[id]?.schedule) {
+                    scheduleById.set(id, LEGACY_SEED_EVENTS[id].schedule);
+                }
+            });
+        }
+    }
+
+    return bookings.map((b) => {
+        const sched = scheduleById.get(b.event_id);
+        return sched ? { ...b, event_schedule: sched } : b;
+    });
 };
 
 // ─── Helper: Razorpay REST Call ──────────────────────────────────────────────
@@ -432,7 +724,7 @@ export const createEventBookingOrder = async ({
     isGuest = false,
     userId = null,
 }) => {
-    const event = getStaticEvent(eventId);
+    const event = await getEventById(eventId);
     if (!event) {
         throw Object.assign(new Error(`Event '${eventId}' not found.`), { statusCode: 404 });
     }
@@ -664,13 +956,13 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
             .eq('razorpay_order_id', razorpay_order_id)
             .maybeSingle();
 
-        const evt = getStaticEvent(ord?.item_id || 'breathe-release-return') || STATIC_EVENTS['breathe-release-return'];
+        const evt = await getEventById(ord?.item_id, { includeInactive: true });
         const qty = Number(ord?.details?.ticket_quantity) || 1;
-        const unitPrice = Number(ord?.details?.ticket_price) || Math.round((Number(ord?.details?.base_amount) || 2500) / qty);
+        const unitPrice = Number(ord?.details?.ticket_price) || Math.round((Number(ord?.details?.base_amount) || evt?.pricing?.basePriceInr || 0) / qty);
         booking = {
             id: ord?.id || razorpay_order_id,
-            event_id: evt.id,
-            event_name: evt.title,
+            event_id: ord?.item_id || evt?.id || '',
+            event_name: ord?.item_name || evt?.title || 'Kuśala Workshop',
             user_id: ord?.details?.user_id || userId || null,
             customer_name: ord?.customer_name || 'Guest',
             customer_email: ord?.customer_email || '',
@@ -703,11 +995,11 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
         }
     }
 
+    const evtCheck = await getEventById(booking?.event_id, { includeInactive: true });
     // Fetch session_slot & is_guest from orders fallback or Razorpay order notes when applicable
     let sessionSlot = null;
     let isGuestBooking = false;
     try {
-        const evtCheck = getStaticEvent(booking?.event_id);
         const { data: ordMeta } = await supabase
             .from('orders')
             .select('details')
@@ -727,14 +1019,20 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
 
     // 3. Send email confirmation to customer
     try {
-        const evt = getStaticEvent(booking.event_id) || STATIC_EVENTS['breathe-release-return'];
+        const evt = evtCheck || await getEventById(booking.event_id, { includeInactive: true });
         const ticketQty = Number(booking.ticket_quantity) || 1;
         const ticketUnit = Number(booking.ticket_price) || Math.round(Number(booking.base_amount) / ticketQty);
         const bookingFeeInr = Number(booking.booking_fee_inr ?? 0);
-        const goodToKnowItems = Array.isArray(evt.goodToKnow) && evt.goodToKnow.length > 0
+        const goodToKnowItems = Array.isArray(evt?.goodToKnow) && evt.goodToKnow.length > 0
             ? evt.goodToKnow
             : ['Wear comfortable clothing.', 'Please arrive 10–15 minutes early to settle in.'];
-        const timeDisplay = sessionSlot || evt.schedule.time;
+        const timeDisplay = sessionSlot || evt?.schedule?.time || '';
+        const dateDisplay = evt?.schedule?.date || '';
+        const durationDisplay = evt?.schedule?.duration ? ` (${evt.schedule.duration})` : '';
+        const venueDisplay = evt?.schedule?.venue || '';
+        const guideDisplay = evt?.guide?.name
+            ? `${evt.guide.name}${evt.guide.craft ? ` (${evt.guide.craft})` : ''}`
+            : 'Kuśala Guide';
         const frontendBase = (process.env.FRONTEND_URL || process.env.SITE_URL || 'https://www.kusala.in').replace(/\/+$/, '');
         const guestLoginUrl = `${frontendBase}/guest-login?email=${encodeURIComponent(booking.customer_email)}`;
         const guestSection = isGuestBooking
@@ -763,10 +1061,10 @@ export const verifyEventPaymentAndConfirm = async ({ razorpay_order_id, razorpay
                         <div style="background-color: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 14px; padding: 18px; margin: 20px 0;">
                             <h3 style="margin: 0 0 10px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #0f766e;">Event Details</h3>
                             <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Event:</strong> ${booking.event_name}</p>
-                            <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Date:</strong> ${evt.schedule.date}</p>
-                            <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Time:</strong> ${timeDisplay} (${evt.schedule.duration})</p>
-                            <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Venue / Location:</strong> ${evt.schedule.venue}</p>
-                            <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Guide:</strong> ${evt.guide.name} (${evt.guide.craft})</p>
+                            ${dateDisplay ? `<p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Date:</strong> ${dateDisplay}</p>` : ''}
+                            ${timeDisplay ? `<p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Time:</strong> ${timeDisplay}${durationDisplay}</p>` : ''}
+                            ${venueDisplay ? `<p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Venue / Location:</strong> ${venueDisplay}</p>` : ''}
+                            <p style="margin: 4px 0; font-size: 14px; color: #134e4a;"><strong>Guide:</strong> ${guideDisplay}</p>
                         </div>
 
                         <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; padding: 18px; margin: 20px 0;">
@@ -854,7 +1152,7 @@ export const getEventBookings = async ({ userId = null, email = null, isAdmin = 
         const { data, error } = await query;
         if (error) throw error;
         if (data && data.length > 0) {
-            return data.map((b) => {
+            const mapped = data.map((b) => {
                 const qty = Number(b.ticket_quantity) || 1;
                 const unitPrice = Number(b.ticket_price) || Math.round(Number(b.base_amount) / qty);
                 const bookingFeeInr = Math.max(0, Number(b.total_amount) - Number(b.base_amount) - Number(b.gst_amount || 0));
@@ -865,6 +1163,7 @@ export const getEventBookings = async ({ userId = null, email = null, isAdmin = 
                     booking_fee_inr: bookingFeeInr,
                 };
             });
+            return attachSchedulesToBookings(mapped);
         }
         return [];
     } catch (err) {
@@ -886,7 +1185,7 @@ export const getEventBookings = async ({ userId = null, email = null, isAdmin = 
             return false;
         });
 
-        return filtered.map((o) => {
+        const mapped = filtered.map((o) => {
             const qty = Number(o.details?.ticket_quantity) || 1;
             const unitPrice = Number(o.details?.ticket_price) || Math.round((Number(o.details?.base_amount) || 2500) / qty);
             return {
@@ -916,6 +1215,7 @@ export const getEventBookings = async ({ userId = null, email = null, isAdmin = 
                 updated_at: o.updated_at || o.created_at,
             };
         });
+        return attachSchedulesToBookings(mapped);
     }
 };
 
@@ -934,12 +1234,13 @@ export const getEventBookingById = async (id) => {
         if (data) {
             const qty = Number(data.ticket_quantity) || 1;
             const unitPrice = Number(data.ticket_price) || Math.round(Number(data.base_amount) / qty);
-            return {
+            const [enriched] = await attachSchedulesToBookings([{
                 ...data,
                 ticket_quantity: qty,
                 ticket_price: unitPrice,
                 booking_fee_inr: Math.max(0, Number(data.total_amount) - Number(data.base_amount) - Number(data.gst_amount || 0)),
-            };
+            }]);
+            return enriched;
         }
     } catch (err) {
         console.warn('[EVENT MODEL] getEventBookingById fallback to orders:', err.message);
@@ -956,7 +1257,7 @@ export const getEventBookingById = async (id) => {
     const qty = Number(ord.details?.ticket_quantity) || 1;
     const unitPrice = Number(ord.details?.ticket_price) || Math.round((Number(ord.details?.base_amount) || 2500) / qty);
 
-    return {
+    const [enriched] = await attachSchedulesToBookings([{
         id: ord.id,
         event_id: ord.item_id,
         event_name: ord.item_name,
@@ -981,6 +1282,7 @@ export const getEventBookingById = async (id) => {
         booking_status: ord.status === 'paid' ? 'CONFIRMED' : 'PENDING',
         created_at: ord.created_at,
         updated_at: ord.updated_at || ord.created_at,
-    };
+    }]);
+    return enriched;
 };
 
