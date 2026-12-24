@@ -2,6 +2,7 @@ import { supabase } from '../config/supabase.js';
 import { getPractitionerBySlug } from '../models/practitioner.model.js';
 import { createNotification, notifyAdmins } from '../models/notification.model.js';
 import { istToUtcIso } from '../utils/timezone.js';
+import { sendSessionCompletionFeedbackEmail } from '../services/email.service.js';
 
 // A customer may only self-cancel within this many hours of when the booking
 // was actually created (i.e. when payment was confirmed) — not the session's
@@ -48,10 +49,12 @@ export const autoCompletePastConfirmedBookings = async () => {
 
         if (pastBookings && pastBookings.length > 0) {
             const ids = pastBookings.map((b) => b.id);
-            const { error: updateErr } = await supabase
+            const { data: updatedBookings, error: updateErr } = await supabase
                 .from('bookings')
                 .update({ status: 'completed' })
-                .in('id', ids);
+                .in('id', ids)
+                .eq('status', 'confirmed')
+                .select('*');
 
             if (updateErr) {
                 console.error('autoCompletePastConfirmedBookings update error:', updateErr);
@@ -61,6 +64,10 @@ export const autoCompletePastConfirmedBookings = async () => {
             const slugs = [...new Set(pastBookings.map((b) => b.practitioner_slug).filter(Boolean))];
             for (const slug of slugs) {
                 await syncPractitionerSessions(slug);
+            }
+
+            for (const completedBooking of (updatedBookings || [])) {
+                sendSessionCompletionFeedbackEmail(completedBooking).catch(() => {});
             }
         }
     } catch (err) {
@@ -209,13 +216,23 @@ export const updatePractitionerAppointmentStatus = async (req, res) => {
             .from('bookings')
             .update({ status })
             .eq('id', req.params.id)
+            .eq('status', requiredCurrentStatus)
             .select()
-            .single();
+            .maybeSingle();
 
         if (error) throw error;
+        if (!data) {
+            return res.status(409).json({
+                error: `Appointment status changed concurrently; could not mark as '${status}'.`,
+            });
+        }
 
         if (status === 'completed' && booking.practitioner_slug) {
             await syncPractitionerSessions(booking.practitioner_slug);
+        }
+
+        if (status === 'completed') {
+            sendSessionCompletionFeedbackEmail(data).catch(() => {});
         }
 
         res.status(200).json({ message: 'Appointment status updated', appointment: data });
@@ -275,16 +292,23 @@ export const completeAppointment = async (req, res) => {
             .from('bookings')
             .update({ status: 'completed' })
             .eq('id', id)
+            .eq('status', 'confirmed')
             .select()
-            .single();
+            .maybeSingle();
 
         if (updateErr) throw updateErr;
+
+        const resultBooking = updated || { ...booking, status: 'completed' };
 
         if (booking.practitioner_slug) {
             await syncPractitionerSessions(booking.practitioner_slug);
         }
 
-        res.status(200).json({ message: 'Appointment marked as completed', appointment: updated });
+        if (updated) {
+            sendSessionCompletionFeedbackEmail(updated).catch(() => {});
+        }
+
+        res.status(200).json({ message: 'Appointment marked as completed', appointment: resultBooking });
     } catch (err) {
         console.error('completeAppointment error:', err);
         res.status(500).json({ error: 'Failed to complete appointment' });

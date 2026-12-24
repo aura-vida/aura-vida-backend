@@ -621,3 +621,206 @@ export const sendAppointmentRescheduledEmails = async ({
         console.error('❌ [RESCHEDULE EMAIL] Failed to send rescheduled emails:', err.message);
     }
 };
+
+const sentFeedbackBookingIds = new Set();
+
+/**
+ * Sends a post-session feedback request email to the client once their booking
+ * is marked completed (either automatically or manually by client/practitioner/admin).
+ * Idempotent: skips if already sent for this booking or if a review already exists.
+ */
+export const sendSessionCompletionFeedbackEmail = async (booking) => {
+    try {
+        if (!booking || !booking.id) return;
+        if (sentFeedbackBookingIds.has(booking.id)) return;
+
+        // 1. Skip if a review already exists for this booking
+        const { data: existingReview } = await supabase
+            .from('reviews')
+            .select('id')
+            .eq('booking_id', booking.id)
+            .maybeSingle();
+        if (existingReview) return;
+
+        // 2. Check order metadata for deduplication & fallback info
+        let orderRow = null;
+        if (booking.razorpay_order_id) {
+            const { data } = await supabase
+                .from('orders')
+                .select('id, customer_email, customer_name, item_name, details')
+                .eq('razorpay_order_id', booking.razorpay_order_id)
+                .maybeSingle();
+            orderRow = data;
+        }
+        if (!orderRow) {
+            const { data } = await supabase
+                .from('orders')
+                .select('id, customer_email, customer_name, item_name, details')
+                .eq('booking_id', booking.id)
+                .maybeSingle();
+            orderRow = data;
+        }
+
+        if (orderRow?.details?.feedback_email_sent_at) {
+            sentFeedbackBookingIds.add(booking.id);
+            return;
+        }
+
+        // 3. Resolve client name, email, and whether this is a guest account
+        let clientEmail = orderRow?.customer_email || null;
+        let clientName = booking.client_name || orderRow?.customer_name || '';
+        let isGuestAccount = Boolean(orderRow?.details?.is_guest || booking.is_guest);
+
+        if (booking.client_id) {
+            const { data: prof } = await supabase
+                .from('profiles')
+                .select('full_name')
+                .eq('id', booking.client_id)
+                .maybeSingle();
+            if (prof?.full_name && (!clientName || clientName === 'Guest')) {
+                clientName = prof.full_name;
+            }
+
+            try {
+                const { data: authData } = await supabase.auth.admin.getUserById(booking.client_id);
+                if (authData?.user?.email && !clientEmail) {
+                    clientEmail = authData.user.email;
+                }
+                if (authData?.user?.app_metadata?.is_guest === true) {
+                    isGuestAccount = true;
+                }
+                if (authData?.user?.user_metadata?.full_name && (!clientName || clientName === 'Guest')) {
+                    clientName = authData.user.user_metadata.full_name;
+                }
+            } catch (_) {}
+        }
+
+        if (!clientEmail && booking.guest_email) {
+            clientEmail = booking.guest_email;
+            isGuestAccount = true;
+        }
+
+        if (!clientEmail) {
+            console.warn(`⚠️ [FEEDBACK EMAIL] No client email resolved for completed booking ${booking.id}`);
+            return;
+        }
+
+        const cleanClientName = String(clientName || '').trim();
+        const customerFirstName = cleanClientName && cleanClientName.toLowerCase() !== 'guest'
+            ? cleanClientName.split(/\s+/)[0]
+            : 'there';
+
+        // 4. Resolve guide full name & first name
+        let guideName = String(booking.practitioner_name || '').trim();
+        if (!guideName && booking.practitioner_slug) {
+            const { data: prac } = await supabase
+                .from('practitioners')
+                .select('name')
+                .eq('slug', booking.practitioner_slug)
+                .maybeSingle();
+            if (prac?.name) guideName = prac.name.trim();
+        }
+        if (!guideName) guideName = 'your guide';
+        const guideFirstName = guideName === 'your guide' ? 'your guide' : guideName.split(/\s+/)[0];
+
+        // 5. Resolve session name
+        let sessionName = String(orderRow?.item_name || '').trim();
+        if (!sessionName && booking.item_id) {
+            const { data: svc } = await supabase
+                .from('services')
+                .select('name')
+                .eq('id', booking.item_id)
+                .maybeSingle();
+            if (svc?.name) sessionName = svc.name.trim();
+        }
+        if (!sessionName) sessionName = 'your session';
+
+        // 6. Format session date in IST
+        let sessionDate = 'your recent session';
+        if (booking.scheduled_at) {
+            try {
+                sessionDate = new Date(booking.scheduled_at).toLocaleDateString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                });
+            } catch (_) {}
+        }
+
+        // 7. Build feedback link (Guest Login for guests, Account Sessions for registered users)
+        const frontendBase = (process.env.FRONTEND_URL || process.env.SITE_URL || 'https://www.kusala.in').replace(/\/+$/, '');
+        const feedbackLink = isGuestAccount
+            ? `${frontendBase}/guest-login?email=${encodeURIComponent(clientEmail)}&reviewBooking=${encodeURIComponent(booking.id)}`
+            : `${frontendBase}/account?reviewBooking=${encodeURIComponent(booking.id)}`;
+
+        const subject = `How was your session with ${guideFirstName}?`;
+        const previewText = 'A minute of your time helps others find the right guide.';
+
+        const html = `
+            <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">
+                ${previewText}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;
+            </div>
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 32px 20px; color: #1e293b; background-color: #f8fafc;">
+                <div style="text-align: center; margin-bottom: 24px;">
+                    <h1 style="color: #1a5c38; margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.5px;">Kuśala</h1>
+                </div>
+
+                <div style="background-color: #ffffff; padding: 32px; border-radius: 20px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+                    <p style="font-size: 16px; color: #0f172a; margin-top: 0;">Hi ${customerFirstName},</p>
+
+                    <p style="font-size: 15px; line-height: 1.65; color: #334155;">
+                        Thank you for booking <strong>${sessionName}</strong> with <strong>${guideName}</strong> on ${sessionDate}. We hope it gave you what you were looking for.
+                    </p>
+
+                    <p style="font-size: 15px; line-height: 1.65; color: #334155;">
+                        Would you tell us how it went? Your feedback helps ${guideFirstName}, and helps others choose a guide with confidence.
+                    </p>
+
+                    <div style="text-align: center; margin: 28px 0;">
+                        <a href="${feedbackLink}" style="display:inline-block;background:#1a5c38;color:#ffffff;padding:13px 28px;border-radius:9999px;font-weight:600;font-size:14px;text-decoration:none;">
+                            Share your feedback
+                        </a>
+                    </div>
+
+                    <p style="font-size: 14px; line-height: 1.6; color: #64748b;">
+                        If something wasn’t right, reply to this email and our team will look into it.
+                    </p>
+
+                    <p style="font-size: 15px; line-height: 1.6; color: #334155; margin-bottom: 0;">
+                        Warmly,<br />
+                        <strong>Team Kuśala</strong>
+                    </p>
+                </div>
+
+                <div style="text-align: center; margin-top: 24px; color: #94a3b8; font-size: 12px;">
+                    &copy; ${new Date().getFullYear()} Kuśala. All rights reserved.
+                </div>
+            </div>
+        `;
+
+        sentFeedbackBookingIds.add(booking.id);
+
+        await sendEmail({
+            to: clientEmail,
+            subject,
+            html,
+        });
+
+        if (orderRow?.id) {
+            await supabase
+                .from('orders')
+                .update({
+                    details: {
+                        ...(orderRow.details || {}),
+                        feedback_email_sent_at: new Date().toISOString(),
+                    },
+                })
+                .eq('id', orderRow.id);
+        }
+
+        console.log(`✅ [FEEDBACK EMAIL] Sent session feedback request to ${clientEmail} for booking ${booking.id}`);
+    } catch (err) {
+        console.error('❌ [FEEDBACK EMAIL] Failed to send session feedback email:', err.message);
+    }
+};
