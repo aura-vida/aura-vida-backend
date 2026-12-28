@@ -1,6 +1,9 @@
 import {
-    listStaticEvents,
-    getStaticEvent,
+    listEvents,
+    getEventById,
+    createEventRecord,
+    updateEventRecord,
+    deleteEventRecord,
     createEventBookingOrder,
     verifyEventPaymentAndConfirm,
     getEventBookings,
@@ -11,14 +14,28 @@ import { resolveOrCreateGuestUser } from '../models/guest.model.js';
 
 /**
  * GET /events or /api/events
- * List all available static events with pricing breakdown
+ * List all active events from the database with pricing breakdown
  */
 export const getEventsList = async (req, res) => {
     try {
-        const events = listStaticEvents();
+        const events = await listEvents();
         res.status(200).json({ events });
     } catch (err) {
         console.error('getEventsList error:', err);
+        res.status(500).json({ error: 'Failed to retrieve events' });
+    }
+};
+
+/**
+ * GET /events/admin/all or /api/events/admin/all
+ * Admin: list all events (including inactive) from the database
+ */
+export const getAdminEventsList = async (req, res) => {
+    try {
+        const events = await listEvents({ includeInactive: true });
+        res.status(200).json({ events });
+    } catch (err) {
+        console.error('getAdminEventsList error:', err);
         res.status(500).json({ error: 'Failed to retrieve events' });
     }
 };
@@ -30,7 +47,8 @@ export const getEventsList = async (req, res) => {
 export const getEventDetail = async (req, res) => {
     try {
         const { id } = req.params;
-        const event = getStaticEvent(id);
+        const includeInactive = req.user?.role === 'admin';
+        const event = await getEventById(id, { includeInactive });
         if (!event) {
             return res.status(404).json({ error: `Event '${id}' not found` });
         }
@@ -38,6 +56,49 @@ export const getEventDetail = async (req, res) => {
     } catch (err) {
         console.error('getEventDetail error:', err);
         res.status(500).json({ error: 'Failed to retrieve event details' });
+    }
+};
+
+/**
+ * POST /events or /api/events
+ * Admin: create a new event in the database
+ */
+export const createEvent = async (req, res) => {
+    try {
+        const event = await createEventRecord(req.body);
+        res.status(201).json({ event });
+    } catch (err) {
+        console.error('createEvent error:', err);
+        res.status(err.statusCode || 500).json({ error: err.message || 'Failed to create event' });
+    }
+};
+
+/**
+ * PATCH /events/:id or /api/events/:id
+ * Admin: update an existing event in the database
+ */
+export const updateEvent = async (req, res) => {
+    try {
+        const event = await updateEventRecord(req.params.id, req.body);
+        res.status(200).json({ event });
+    } catch (err) {
+        console.error('updateEvent error:', err);
+        res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update event' });
+    }
+};
+
+/**
+ * DELETE /events/:id or /api/events/:id
+ * Admin: delete (or soft-deactivate with ?soft=true) an event
+ */
+export const deleteEvent = async (req, res) => {
+    try {
+        const soft = req.query.soft === 'true';
+        const result = await deleteEventRecord(req.params.id, { soft });
+        res.status(200).json(result);
+    } catch (err) {
+        console.error('deleteEvent error:', err);
+        res.status(err.statusCode || 500).json({ error: err.message || 'Failed to delete event' });
     }
 };
 
