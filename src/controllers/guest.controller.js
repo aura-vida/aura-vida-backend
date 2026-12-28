@@ -8,6 +8,8 @@ import {
     normalizeEmail,
 } from '../models/guest.model.js';
 import { getEventBookings } from '../models/event.model.js';
+import { createReview } from '../models/review.model.js';
+import { supabase } from '../config/supabase.js';
 
 const resolveSiteUrl = (req) => {
     try {
@@ -140,14 +142,80 @@ export const getGuestBookings = async (req, res) => {
         }
         const authUser = await findAuthUserByEmail(email);
 
+        // Include any reviews already submitted for these bookings
+        const bookingIds = (bookings || []).map((b) => b.id).filter(Boolean);
+        const reviewsByBooking = {};
+        if (bookingIds.length > 0) {
+            const { data: revRows } = await supabase
+                .from('reviews')
+                .select('*')
+                .in('booking_id', bookingIds);
+            (revRows || []).forEach((r) => {
+                if (r.booking_id) reviewsByBooking[r.booking_id] = r;
+            });
+        }
+
         res.status(200).json({
             email,
             isGuestAccount: authUser ? authUser.app_metadata?.is_guest === true : true,
             bookings,
             eventBookings,
+            reviewsByBooking,
         });
     } catch (err) {
         console.error('getGuestBookings error:', err);
         res.status(500).json({ error: 'Failed to load guest bookings.' });
+    }
+};
+
+/**
+ * POST /api/guest/reviews
+ * Allows a verified guest (with X-Guest-Token) to submit a rating & review for
+ * their completed booking.
+ */
+export const submitGuestReview = async (req, res) => {
+    try {
+        const email = normalizeEmail(req.guest?.email);
+        const { booking_id, practitioner_id, rating, comment } = req.body;
+
+        if (!booking_id) {
+            return res.status(400).json({ error: 'booking_id is required.' });
+        }
+        const parsedRating = Number(rating);
+        if (!Number.isInteger(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+            return res.status(400).json({ error: 'rating must be an integer between 1 and 5.' });
+        }
+
+        const { bookings } = await findBookingsForEmail(email, req.guest?.userId);
+        const matchedBooking = (bookings || []).find((b) => b.id === booking_id);
+        if (!matchedBooking) {
+            return res.status(403).json({ error: 'You can only review sessions booked under this email.' });
+        }
+
+        let resolvedPractitionerId = practitioner_id || '';
+        if (!resolvedPractitionerId && matchedBooking.practitioner_slug) {
+            const { data: prac } = await supabase
+                .from('practitioners')
+                .select('id')
+                .eq('slug', matchedBooking.practitioner_slug)
+                .maybeSingle();
+            if (prac?.id) resolvedPractitionerId = prac.id;
+        }
+
+        const review = await createReview({
+            client_id: matchedBooking.client_id,
+            practitioner_id: resolvedPractitionerId,
+            booking_id,
+            rating: parsedRating,
+            comment: comment ? String(comment).trim() : null,
+        });
+
+        res.status(201).json({
+            message: 'Review submitted successfully.',
+            data: review,
+        });
+    } catch (err) {
+        console.error('submitGuestReview error:', err);
+        res.status(err.statusCode || 500).json({ error: err.message || 'Failed to submit review.' });
     }
 };
